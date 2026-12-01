@@ -418,7 +418,7 @@ jobs:
           gh attestation trusted-root > trusted_root.jsonl
           gh attestation download catalog-payload.tar.gz --repo "$GITHUB_REPOSITORY"
           digest=$(sha256sum catalog-payload.tar.gz | cut -d' ' -f1)
-          for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document; do
+          for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document/v2.3; do
             gh attestation verify catalog-payload.tar.gz --repo "$GITHUB_REPOSITORY" \
               --bundle "sha256:$digest.jsonl" --custom-trusted-root trusted_root.jsonl \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/catalog.yml" \

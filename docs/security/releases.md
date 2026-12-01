@@ -38,7 +38,7 @@ gh attestation verify FILE --repo REPOSITORY \
   --source-digest EXPECTED_COMMIT --deny-self-hosted-runners
 ```
 
-Use `--predicate-type https://spdx.dev/Document` to check the SPDX binding as well.
+Use `--predicate-type https://spdx.dev/Document/v2.3` to check the SPDX binding as well.
 Obtain and retain trust roots through a trusted channel before disconnecting;
 shipping roots alongside an untrusted artifact does not itself establish trust.
 The artifact digest, issuer and expected signer workflow must all match.
