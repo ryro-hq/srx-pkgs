@@ -476,7 +476,15 @@ pub(super) fn workflows() -> Result {
     }
     super::run("shellcheck", &["--version"])?;
     super::run("actionlint", &[])?;
-    super::run("bash", &[".github/scripts/test-publication-preflight.sh"])
+    super::run("bash", &[".github/scripts/test-published-release.sh"])?;
+    let xtask = std::env::current_exe()?;
+    super::run(
+        "bash",
+        &[
+            ".github/scripts/test-prepare-updates.sh",
+            xtask.to_str().ok_or("non-UTF8 xtask path")?,
+        ],
+    )
 }
 
 #[cfg(test)]

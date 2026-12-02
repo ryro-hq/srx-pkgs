@@ -6,7 +6,7 @@ Snapshot: 2026-10-20. This records observed runs, separately from final enforcem
 - Immutable releases and Dependabot security updates are enabled in both repositories.
 - CNCF DCO2 is installed (App 974774); signed contributions pass its `DCO` check.
 - Independent write reviewers: zero. No independent-review or certification claim.
-- The catalog updater is prepared and disabled by explicit maintainer choice; no App credentials or PAT are configured. Runtime ryro-bot is outside this migration.
+- The catalog prepares updates on demand without App credentials or a PAT. `ryro-bot` owns discovery and draft proposals; verify that integration separately before enabling it.
 
 Implementation PRs: [core #9](https://github.com/ryro-hq/srx/pull/9) and
 [catalog #4](https://github.com/ryro-hq/srx-pkgs/pull/4).

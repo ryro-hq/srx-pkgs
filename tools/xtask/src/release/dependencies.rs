@@ -1,6 +1,6 @@
 //! Reviewed component identities matched to the output roles of an imported bundle.
 use super::{Result, digest, hex_pin, read, text};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
@@ -76,6 +76,10 @@ fn parse_outputs(inspected: &str, report: &Value) -> Result<Outputs> {
 // The package's exact source pin is reviewed separately. Shared recipe bytes
 // matter here; the global lock, generated releases list and unrelated exports do not.
 pub(super) fn recipe_scope(locked: &Value) -> Result<String> {
+    recipe_scope_at(Path::new("."), locked)
+}
+
+fn recipe_scope_at(root: &Path, locked: &Value) -> Result<String> {
     let inputs = locked["inputs"]
         .as_object()
         .ok_or("missing locked recipe inputs")?;
@@ -91,7 +95,7 @@ pub(super) fn recipe_scope(locked: &Value) -> Result<String> {
             .as_str()
             .filter(|pin| hex_pin(pin))
             .ok_or("invalid recipe input pin")?;
-        if !super::vex::safe_path(path) || digest(Path::new(path))? != pin {
+        if !super::vex::safe_path(path) || digest(&root.join(path))? != pin {
             return Err(
                 format!("runtime dependency recipe input differs from its lock: {path}").into(),
             );
@@ -108,7 +112,7 @@ pub(super) fn recipe_scope(locked: &Value) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn declaration<'a>(policy: &'a Value, locked: &Value) -> Result<&'a Value> {
+fn declaration<'a>(policy: &'a Value, locked: &Value) -> Result<Option<&'a Value>> {
     if policy["schema"] != 1 {
         return Err("unsupported runtime dependency policy".into());
     }
@@ -125,12 +129,7 @@ fn declaration<'a>(policy: &'a Value, locked: &Value) -> Result<&'a Value> {
                     .as_array()
                     .is_some_and(|items| items.contains(&package["version"]))
         });
-    let profile = matches.next().ok_or_else(|| {
-        format!(
-            "missing reviewed runtime dependencies for {}/{}/{}/{}",
-            package["name"], package["version"], package["variant"], package["system"]
-        )
-    })?;
+    let profile = matches.next();
     if matches.next().is_some() {
         return Err("multiple matching runtime dependency profiles".into());
     }
@@ -156,16 +155,36 @@ pub(super) fn scopes() -> Result {
     Ok(())
 }
 
-pub(super) fn check_profiles() -> Result {
-    let lock = read(Path::new("Catalog.lock"))?;
-    let policy = read(Path::new("security/runtime-dependencies.json"))?;
+pub(super) fn missing_profiles(root: &Path) -> Result<Vec<Value>> {
+    let lock = read(&root.join("Catalog.lock"))?;
+    let policy = read(&root.join("security/runtime-dependencies.json"))?;
+    inventory_gaps(root, &lock, &policy)
+}
+
+fn inventory_gaps(root: &Path, lock: &Value, policy: &Value) -> Result<Vec<Value>> {
+    let mut missing = Vec::new();
     for locked in lock["versions"]
         .as_array()
         .ok_or("missing locked versions")?
     {
-        checked_declaration(&policy, locked)?;
+        let package = &locked["package"];
+        let (name, version, variant, target) = (
+            text(package, "name")?,
+            text(package, "version")?,
+            text(package, "variant")?,
+            text(package, "system")?,
+        );
+        match declaration(policy, locked)? {
+            Some(profile) => check_scope(root, locked, profile)?,
+            None => {
+                recipe_scope_at(root, locked)?;
+                missing.push(
+                    json!({"package":name,"version":version,"variant":variant,"target":target}),
+                );
+            }
+        }
     }
-    Ok(())
+    Ok(missing)
 }
 
 pub(super) struct Dependencies {
@@ -173,20 +192,27 @@ pub(super) struct Dependencies {
     pub(super) static_host: Vec<String>,
 }
 
-fn checked_declaration<'a>(policy: &'a Value, locked: &Value) -> Result<&'a Value> {
-    let profile = declaration(policy, locked)?;
-    if profile["recipe_sha256"] != recipe_scope(locked)? {
+fn check_scope(root: &Path, locked: &Value, profile: &Value) -> Result {
+    if profile["recipe_sha256"] != recipe_scope_at(root, locked)? {
         return Err(format!(
             "runtime dependency review does not match the locked recipe inputs for {}",
             text(locked, "identity")?
         )
         .into());
     }
-    Ok(profile)
+    Ok(())
 }
 
 pub(super) fn resolve(policy: &Value, locked: &Value, outputs: Outputs) -> Result<Dependencies> {
-    match_outputs(checked_declaration(policy, locked)?, outputs)
+    let profile = declaration(policy, locked)?.ok_or_else(|| {
+        let package = &locked["package"];
+        format!(
+            "missing reviewed runtime dependencies for {}/{}/{}/{}",
+            package["name"], package["version"], package["variant"], package["system"]
+        )
+    })?;
+    check_scope(Path::new("."), locked, profile)?;
+    match_outputs(profile, outputs)
 }
 
 fn match_outputs(profile: &Value, outputs: Outputs) -> Result<Dependencies> {
@@ -236,7 +262,44 @@ fn match_outputs(profile: &Value, outputs: Outputs) -> Result<Dependencies> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    #[test]
+    fn missing_exact_profiles_are_distinct_from_invalid_reviews() {
+        let root = tempfile::tempdir().unwrap();
+        let recipe = "recipes/build.srx";
+        std::fs::create_dir(root.path().join("recipes")).unwrap();
+        std::fs::write(root.path().join(recipe), b"recipe").unwrap();
+        let pin = digest(&root.path().join(recipe)).unwrap();
+        let locked = |system| {
+            json!({
+                "identity":"fixture",
+                "package":{"name":"nginx","version":"1.30.9","variant":"minimal","system":system,"source":"source"},
+                "inputs":{recipe:&pin}
+            })
+        };
+        let gnu = locked("linux-x86_64-gnu");
+        let musl = locked("linux-x86_64-musl");
+        let lock = json!({"versions":[gnu, musl]});
+        let scope = recipe_scope_at(root.path(), &lock["versions"][0]).unwrap();
+        let mut policy = json!({"schema":1,"profiles":[{
+            "name":"nginx","versions":["1.30.9"],"variant":"minimal","system":"linux-x86_64-gnu",
+            "recipe_sha256": scope
+        }]});
+        assert_eq!(
+            inventory_gaps(root.path(), &lock, &policy).unwrap(),
+            vec![
+                json!({"package":"nginx","version":"1.30.9","variant":"minimal","target":"linux-x86_64-musl"})
+            ],
+        );
+        policy["profiles"][0]["versions"] = json!(["1.30.8"]);
+        assert_eq!(
+            inventory_gaps(root.path(), &lock, &policy).unwrap().len(),
+            2
+        );
+        policy["profiles"][0]["versions"] = json!(["1.30.9"]);
+        policy["profiles"][0]["recipe_sha256"] = json!("wrong");
+        assert!(inventory_gaps(root.path(), &lock, &policy).is_err());
+    }
 
     #[test]
     fn static_review_does_not_invent_a_dynamic_dependency() {

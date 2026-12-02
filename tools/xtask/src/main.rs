@@ -112,6 +112,14 @@ fn execute() -> Result {
         ["fmt"] => { run("cargo", &["fmt", "--all"])?; format(true) }
         ["test", "--suite", name] => suite(name),
         ["examples", "k3s", "--output", destination] => examples::prepare(Path::new(destination)),
+        ["updates", "prepare", package, version, "--output", directory] => {
+            let xtask = env::current_exe()?;
+            run("bash", &[".github/scripts/prepare-updates.sh", xtask.to_str().ok_or("non-UTF8 xtask path")?, package, version, directory])
+        }
+        ["updates", "missing-runtime-profiles", directory] => {
+            println!("{}", serde_json::to_string(&release::missing_dependency_profiles(Path::new(directory))?)?);
+            Ok(())
+        }
         ["qualification", command, rest @ ..] => qualification::execute(command, rest),
         ["evidence", rest @ ..] => release::package_evidence(rest),
         ["security", "exceptions"] => policy::exceptions(),
@@ -130,7 +138,7 @@ fn execute() -> Result {
         ["release", "catalog", directory] => release::catalog(Path::new(directory)),
         ["release", "checksums", directory] => release::checksums(Path::new(directory)),
         ["security", "audit"] => run("cargo", &["deny", "--locked", "check"]),
-        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
+        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | updates prepare PACKAGE VERSION --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
     }
 }
 fn main() -> ExitCode {

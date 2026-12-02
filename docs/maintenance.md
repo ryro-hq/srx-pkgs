@@ -50,22 +50,32 @@ default and prior pins. Review key rotations separately: verify the new
 fingerprint out of band and retain a way to verify historical releases. Never
 learn or replace a trusted key from an update candidate.
 
-Run `bash .github/scripts/prepare-updates.sh /absolute/new/output` for local
-observation (requires the pinned `srx`, GnuPG and `jq`). Append an exact
-`PACKAGE VERSION` to observe just that candidate. The version must be newer
-than the latest registered version for the package. The script stages
-changes in disposable clones of `HEAD`; commit local inventory changes first
-if the run needs to see them. No checkout file, branch or PR is changed.
-`index.json` lists prepared patches; `failures.json` lists rejected candidates.
-The run logs authenticated URLs, digests, size limits and signers for prepared
-candidates. An exact request fails if it cannot be authenticated.
+To prepare an exact candidate locally, use the pinned `srx`, GnuPG and `jq`:
 
-Manual Actions dispatch is observation only. Scheduled Actions report no new
-versions, observation mode, missing controls, existing PRs, or preparation
-failures. After [#6](https://github.com/ryro-hq/srx-pkgs/issues/6) is proved,
-[enable proposal mode](security/releases.md#enable-scheduled-proposals) to open
-PRs. The updater does not change license policy, approve PRs, merge or publish.
-A maintainer must review license policy for each new version.
+```sh
+cargo xtask updates prepare PACKAGE VERSION --output /absolute/new/output
+```
+
+The version must be newer than the latest registered version for the package.
+Preparation stages changes in a disposable clone of `HEAD`; commit any local
+inventory changes first if the run should use them. No checkout file, branch
+or PR is changed. An unauthenticated source or an invalid catalog fails
+preparation.
+
+`ryro-bot` owns discovery and draft PR creation. The catalog preparation
+workflow (`updates.yml`) only accepts a dispatch with `package`, `version`
+and `expected_sha`. The dispatch ref must resolve to that exact commit; if
+`main` advances, request preparation again at the new SHA. The workflow uses
+read-only permissions and uploads a `prepared-updates` artifact with the patch,
+signed-source evidence, `index.json` binding both files to the base SHA and
+their SHA-256 digests, and `draft.md` for the bot to use as the draft PR body.
+
+An index entry marked `needs_runtime_review` includes each missing package,
+exact version, variant and target; the draft body lists the same rows. This
+is a reviewable patch, not a qualified update. A maintainer must review the
+runtime dependencies and the license policy for every new version. A
+`prepared` entry still needs human review, native qualification and release
+verification.
 
 ## Qualify
 

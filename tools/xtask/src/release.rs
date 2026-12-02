@@ -22,7 +22,19 @@ pub(super) fn dependency_scopes() -> Result {
 }
 
 pub(super) fn check_dependency_profiles() -> Result {
-    dependencies::check_profiles()
+    let missing = missing_dependency_profiles(Path::new("."))?;
+    if !missing.is_empty() {
+        return Err(format!(
+            "missing reviewed runtime dependency profiles: {}",
+            json!(missing)
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub(super) fn missing_dependency_profiles(root: &Path) -> Result<Vec<Value>> {
+    dependencies::missing_profiles(root)
 }
 
 pub(super) fn vex_status(required: bool) -> Result {

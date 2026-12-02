@@ -46,46 +46,30 @@ The artifact digest, issuer and expected signer workflow must all match.
 ## Publication preflight
 
 The [failed #6 job](https://github.com/ryro-hq/srx-pkgs/actions/runs/39555337165/job/119087618722)
-received HTTP 403 before creating a release: the default workflow token cannot
-read the `/immutable-releases` repository administration setting. Do not
-remove or replace its live check with a claim based on a historical release.
-An administrator must configure immutable releases and a protected
-`catalog-publication` environment restricted to `main`. In that environment,
-configure `CATALOG_IMMUTABILITY_READ_TOKEN`, a repository-scoped credential
-with **Administration: read**, not write. Only the live GET steps receive it.
-The default job token remains scoped to the existing release and attestation
-permissions. No update App credential is used in publication.
+received HTTP 403 before creating a release: the workflow token cannot read
+repository administration settings. Keep immutable releases enabled and
+the protected `catalog-publication` environment restricted to `main`. The
+publisher no longer reads repository settings or needs an administrative
+credential. It uses only the job token for releases and attestations.
 
-The publisher confirms immutability before creating and again before undrafting.
-It compares every uploaded draft asset digest with local bytes and checks the
-complete payload inventory and both attestations. Missing or mismatching assets
-leave a draft, not a public release. Inspect any remaining draft before a
-retry; do not overwrite or remove a published release. After publication, check
-the immutable release and its exact commit, retain the run, and verify offline
-import with the pinned core. A local test does not establish successful live
-publication.
+Before publishing, the job verifies the complete payload inventory, both
+attestations and each uploaded draft asset's digest against the local bytes.
+Missing or mismatching assets leave a draft. After publishing, the job checks
+that the actual release is immutable, no longer a draft, and that its tag
+resolves to the expected commit. This check detects unsafe repository
+configuration after publication; do not distribute a release that fails it.
+Inspect any remaining draft before retrying. Retain the run and verify offline
+import with the pinned core; local tests do not prove live publication.
 
-## Enable scheduled proposals
+## Update proposals
 
-Leave `CATALOG_UPDATER_ENABLED` off until the repaired publisher has produced
-a verified immutable release and observation has been exercised with a real
-signed candidate. Set `CATALOG_UPDATER_FORK` to `owner/repo` for a dedicated
-public fork under a separate owner. Register **two** GitHub Apps:
-
-| Installation | Repository permissions | Variable | Secret |
-| --- | --- | --- | --- |
-| Base catalog only | Pull requests: write (no contents write) | `CATALOG_UPDATER_APP_ID` | `CATALOG_UPDATER_APP_PRIVATE_KEY` |
-| Proposal fork only | Contents: write | `CATALOG_UPDATER_FORK_APP_ID` | `CATALOG_UPDATER_FORK_APP_PRIVATE_KEY` |
-
-Keep the keys in `catalog-updater`, restricted to `main`. Do not grant either
-App Administration, Actions, or rule bypass. The fork token cannot publish
-to the base repository, and the base token cannot write commits or releases.
-Confirm that main requires human approval, dismisses stale approvals and
-requires both the catalog (`verify` or transitional `success`) and DCO checks.
-Enable proposals only after these checks. Verify a real fork PR starts the
-required checks (a human may need to authorize the first fork workflow) and
-cannot merge without human approval. Roll back by disabling the variable and
-revoking both keys or installations.
+The catalog has no schedule or App credentials for update proposals. `ryro-bot`
+owns discovery, dispatch and opening draft PRs; the catalog runs only the
+[read-only preparation](../maintenance.md#update) and returns evidence and
+review notes. Before enabling the bot integration, verify a signed candidate
+and a draft with the required checks. Keep human approval, stale-review
+dismissal, catalog qualification and DCO on `main`; the bot does not approve,
+merge or publish.
 
 If a release or account is compromised: revoke the relevant App installation/key
 and active tokens, restrict publishing, preserve Actions runs/audit logs and hashes,

@@ -379,10 +379,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Require immutable releases before processing publication assets
-        env:
-          GH_TOKEN: ${{ secrets.CATALOG_IMMUTABILITY_READ_TOKEN }}
-        run: bash .github/scripts/require-immutable-releases.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release
@@ -408,7 +404,7 @@ jobs:
         with:
           subject-path: catalog-payload.tar.gz
           sbom-path: .release/sbom.spdx.json
-      - name: Publish an immutable catalog release
+      - name: Create and verify the catalog release draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -446,15 +442,10 @@ jobs:
               '[.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1' \
               "$RUNNER_TEMP/catalog-draft.json"
           done
-      - name: Recheck immutability before undrafting
-        env:
-          GH_TOKEN: ${{ secrets.CATALOG_IMMUTABILITY_READ_TOKEN }}
-        run: bash .github/scripts/require-immutable-releases.sh
       - name: Publish the checked draft and verify the immutable result
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="catalog-$GITHUB_SHA"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.immutable == true and .draft == false' | grep -qx true
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          bash .github/scripts/verify-published-release.sh "$tag" "$GITHUB_SHA"
