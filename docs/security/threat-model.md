@@ -16,5 +16,6 @@ users, GitHub contributors, maintainers and compromised build/dependency service
 | Recovery | Compromised account, signing workflow or release; MFA, no bypass, revoke credentials, preserve evidence, publish advisory and verify replacement bytes | Automation cannot revoke bytes already installed or cached by users |
 
 K3s examples prepare packages and configuration. They do not provision machines,
-start privileged clusters or promise RKE2 compatibility. The runtime ryro-bot is
-outside this change; an updater App only opens normal catalog PRs.
+start privileged clusters or promise RKE2 compatibility. Discovery and draft
+proposals belong to `ryro-bot`. The catalog preparation job cannot write
+branches, open PRs, approve changes, merge or publish.

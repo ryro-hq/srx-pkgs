@@ -86,13 +86,15 @@ fn suite(name: &str) -> Result {
         "projections" => projections::check(),
         "examples" => examples::check(),
         "authoring" => projections::authoring(),
+        "scaffolds" => projections::extended_scaffolds(),
         "all" => {
             projections::check()?;
             projections::authoring()?;
+            projections::extended_scaffolds()?;
             examples::check()?;
             run("cargo", &["test", "--locked", "-p", "xtask"])
         }
-        _ => Err("suite must be all, projections, authoring or examples".into()),
+        _ => Err("suite must be all, projections, authoring, scaffolds or examples".into()),
     }
 }
 fn execute() -> Result {
@@ -103,13 +105,31 @@ fn execute() -> Result {
         ["check"] => {
             run("cargo", &["fmt", "--all", "--", "--check"])?; format(false)?;
             for args in [["catalog", "generate", ".", "--check"].as_slice(), &["catalog", "check", "."], &["catalog", "lock", ".", "--check"]] { print!("{}", srx(args)?); }
+            release::nginx_patch_module(false)?;
+            release::check_dependency_profiles()?;
             suite("all")
         }
         ["fmt"] => { run("cargo", &["fmt", "--all"])?; format(true) }
         ["test", "--suite", name] => suite(name),
         ["examples", "k3s", "--output", destination] => examples::prepare(Path::new(destination)),
+        ["updates", "prepare", package, version, "--output", directory] => {
+            let xtask = env::current_exe()?;
+            run("bash", &[".github/scripts/prepare-updates.sh", xtask.to_str().ok_or("non-UTF8 xtask path")?, package, version, directory])
+        }
+        ["updates", "missing-runtime-profiles", directory] => {
+            println!("{}", serde_json::to_string(&release::missing_dependency_profiles(Path::new(directory))?)?);
+            Ok(())
+        }
         ["qualification", command, rest @ ..] => qualification::execute(command, rest),
+        ["evidence", rest @ ..] => release::package_evidence(rest),
         ["security", "exceptions"] => policy::exceptions(),
+        ["security", "vex-status"] => release::vex_status(false),
+        ["security", "vex-scope"] => release::vex_scope(),
+        ["security", "nginx-patch-module", "--write"] => release::nginx_patch_module(true),
+        ["security", "dependency-scopes"] => release::dependency_scopes(),
+        ["security", "vex-status", "--require-current"] => release::vex_status(true),
+        ["security", "renew"] => Err("use cargo xtask security renew vex|advisory|license EXACT_ID YYYY-MM-DD HTTPS_REVIEW_URL".into()),
+        ["security", "renew", kind, id, expiry, evidence] => policy::renew(kind, id, expiry, evidence),
         ["security", "workflows"] => policy::workflows(),
         ["security", "tools", "--output", directory] => policy::tools(Path::new(directory), "all"),
         ["security", "tools", "--output", directory, "--tool", name] => policy::tools(Path::new(directory), name),
@@ -118,7 +138,7 @@ fn execute() -> Result {
         ["release", "catalog", directory] => release::catalog(Path::new(directory)),
         ["release", "checksums", directory] => release::checksums(Path::new(directory)),
         ["security", "audit"] => run("cargo", &["deny", "--locked", "check"]),
-        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
+        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | updates prepare PACKAGE VERSION --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
     }
 }
 fn main() -> ExitCode {
