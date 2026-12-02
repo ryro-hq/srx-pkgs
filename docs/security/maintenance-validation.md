@@ -102,7 +102,7 @@ missing runtime profiles and verify that a rejected source cannot produce a
 patch. The publication test uses a mock job token and rejects mutable or
 draft releases and tags that do not resolve to the expected commit.
 
-The deployed `ryro-bot` integration must consume the new `updates.yml`
-dispatch and `prepared-updates` artifact before draft proposals can use this
-flow. Neither the fixture tests nor the portable suite prove a live draft PR
-or a live publication.
+Before enabling bot proposals, validate an actual `updates.yml` dispatch and
+its `prepared-<batch_id>-<run_id>` artifact with the deployed `ryro-bot`.
+Neither the fixture tests nor the portable suite prove a live draft PR or a
+live publication.

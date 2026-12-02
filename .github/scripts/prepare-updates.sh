@@ -14,6 +14,19 @@ if ! [[ "$name" =~ ^[a-z][a-z0-9_]{0,63}$ && ${#version} -le 64 &&
 fi
 root=$(git rev-parse --show-toplevel)
 base=$(git -C "$root" rev-parse HEAD)
+bot=false
+if [[ -n "${CATALOG_BATCH_ID:-}" || -n "${CATALOG_POLICY_REVISION:-}" ]]; then
+  if ! [[ "${CATALOG_BATCH_ID:-}" =~ ^[0-9a-f]{64}$ &&
+          "${CATALOG_POLICY_REVISION:-}" =~ ^[0-9a-f]{40}$ &&
+          "${GITHUB_REPOSITORY_ID:-}" =~ ^[1-9][0-9]{0,14}$ &&
+          "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]{0,14}$ &&
+          "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]{0,14}$ &&
+          "${GITHUB_SHA:-}" == "$base" ]]; then
+    echo 'Invalid ryro-bot preparation context.' >&2
+    exit 1
+  fi
+  bot=true
+fi
 scratch=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/catalog-update.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 checkout="$scratch/candidate"
@@ -59,6 +72,10 @@ jq -e --arg name "$name" --arg version "$version" \
 git -C "$checkout" add -- catalog.toml Catalog.lock Syrox.lock "recipes/packages/$name/releases.srx" "$change"
 git -C "$checkout" diff --cached --no-ext-diff --binary --full-index > "$scratch/update.patch"
 test -s "$scratch/update.patch"
+if "$bot"; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/prepare-bot-artifact.sh" \
+    "$checkout" "$base" "$name" "$version" "$scratch"
+fi
 
 patch="$name-$version.patch"
 evidence="$name-$version.json"
@@ -87,3 +104,6 @@ mkdir -- "$output"
 cp -- "$checkout/$change" "$output/$evidence"
 cp -- "$scratch/update.patch" "$output/$patch"
 cp -- "$scratch/draft.md" "$scratch/index.json" "$output/"
+if "$bot"; then
+  cp -- "$scratch/prepared.json" "$output/"
+fi

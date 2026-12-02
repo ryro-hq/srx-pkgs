@@ -68,6 +68,27 @@ for target in linux-x86_64-gnu linux-x86_64-musl; do
   grep -Fq "\`nginx\` / \`1.1\` / \`minimal\` / \`$target\`" "$scratch/missing/draft.md"
 done
 git apply --check "$scratch/missing/nginx-1.1.patch"
+test ! -e "$scratch/missing/prepared.json"
+
+export CATALOG_BATCH_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export CATALOG_POLICY_REVISION=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+export GITHUB_SHA="$base" GITHUB_REPOSITORY_ID=9 GITHUB_RUN_ID=42 GITHUB_RUN_ATTEMPT=2
+bash "$script" "$xtask" nginx 1.1 "$scratch/bot"
+before=$(git rev-parse "$base:catalog.toml")
+jq -e --arg base "$base" --arg before "$before" --arg batch "$CATALOG_BATCH_ID" \
+  --arg policy "$CATALOG_POLICY_REVISION" --arg hash "$evidence_sha" '
+  .schema == 2 and .baseSha == $base and .batchId == $batch and .policyRevision == $policy
+  and .repositoryId == 9 and .runId == 42 and .runAttempt == 2
+  and (.missingRuntimeProfiles | length == 2)
+  and any(.files[]; .path == "catalog.toml" and .beforeBlob == $before)
+  and any(.files[]; .path == "changes/nginx-1.1.json" and .beforeBlob == null and .sha256 == $hash)
+' "$scratch/bot/prepared.json" >/dev/null
+if GITHUB_SHA="$CATALOG_POLICY_REVISION" bash "$script" "$xtask" nginx 1.1 "$scratch/wrong-base"; then
+  echo 'Unexpectedly prepared an update for a different base.' >&2
+  exit 1
+fi
+test ! -e "$scratch/wrong-base"
+unset CATALOG_BATCH_ID CATALOG_POLICY_REVISION
 
 bash "$script" "$xtask" nginx 1.2 "$scratch/reviewed"
 jq -e '.[0] | .status == "prepared" and .missing_runtime_profiles == []' \

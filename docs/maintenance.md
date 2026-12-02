@@ -68,7 +68,14 @@ and `expected_sha`. The dispatch ref must resolve to that exact commit; if
 `main` advances, request preparation again at the new SHA. The workflow uses
 read-only permissions and uploads a `prepared-updates` artifact with the patch,
 signed-source evidence, `index.json` binding both files to the base SHA and
-their SHA-256 digests, and `draft.md` for the bot to use as the draft PR body.
+their SHA-256 digests, and `draft.md` as a human-readable preview.
+
+The bot additionally supplies `batch_id` and `policy_revision`. The same run
+then uploads `prepared-<batch_id>-<run_id>` containing a single `prepared.json`.
+It binds the repository, exact base, run attempt and policy to the staged
+regular files and runtime diagnostics. The bot validates those fields,
+reconstructs the proposed changes without executing the patch, and renders
+the validated diagnostics in the draft PR.
 
 An index entry marked `needs_runtime_review` includes each missing package,
 exact version, variant and target; the draft body lists the same rows. This
