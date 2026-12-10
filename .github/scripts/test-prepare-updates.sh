@@ -12,7 +12,15 @@ mkdir -p recipes/packages/nginx security
 recipe=recipes/packages/nginx/build.srx
 echo 'fixture recipe' > "$recipe"
 echo 'fixture release' > recipes/packages/nginx/releases.srx
-echo 'fixture catalog' > catalog.toml
+cat > catalog.toml <<'TOML'
+schema = 2
+[defaults]
+nginx = "1.0"
+[[releases]]
+name = "nginx"
+version = "1.0"
+combinations = [{variant = "minimal", system = "linux-x86_64-gnu"}, {variant = "minimal", system = "linux-x86_64-musl"}]
+TOML
 echo 'fixture project lock' > Syrox.lock
 pin=$(sha256sum "$recipe" | cut -d' ' -f1)
 scope=$(printf 'srx-catalog-runtime-dependencies-v1\n%s\0%s\n' "$recipe" "$pin" | sha256sum | cut -d' ' -f1)
@@ -39,17 +47,23 @@ case "$2" in
   *) exit 1 ;;
 esac
 cd "$3"
-[[ "$4" == nginx && "$5" != 1.3 ]]
+if [[ "$4" != nginx || "$5" == 1.3 ]]; then exit 1; fi
 mkdir -p changes
 jq --arg version "$5" '.versions += [.versions[] | .package.version = $version]' \
   Catalog.lock > new-lock
 mv new-lock Catalog.lock
-printf '%s\n' "$5" >> catalog.toml
+cat >> catalog.toml <<TOML
+[[releases]]
+name = "nginx"
+version = "$5"
+combinations = [{variant = "minimal", system = "linux-x86_64-gnu"}, {variant = "minimal", system = "linux-x86_64-musl"}]
+TOML
 printf '%s\n' "$5" >> Syrox.lock
 printf '%s\n' "$5" >> recipes/packages/nginx/releases.srx
 jq -n --arg version "$5" '{
   name:"nginx",version:$version,signing_authority:{signing_key:("A"*40)},
-  combinations:[{package:{name:"nginx",version:$version,source_sha256:("a"*64),
+  combinations:[("linux-x86_64-gnu","linux-x86_64-musl") |
+    {package:{name:"nginx",version:$version,variant:"minimal",system:.,source_sha256:("a"*64),
     source_url:"https://example.invalid/archive",signature_url:"https://example.invalid/signature"}}]
 }' > "changes/nginx-$5.json"
 EOF
@@ -81,7 +95,11 @@ jq -e --arg base "$base" --arg before "$before" --arg batch "$CATALOG_BATCH_ID" 
   and .repositoryId == 9 and .runId == 42 and .runAttempt == 2
   and (.missingRuntimeProfiles | length == 2)
   and any(.files[]; .path == "catalog.toml" and .beforeBlob == $before)
-  and any(.files[]; .path == "changes/nginx-1.1.json" and .beforeBlob == null and .sha256 == $hash)
+  and (.missingRuntimeProfiles as $missing |
+    any(.files[]; .path == "changes/nginx-1.1.json" and .beforeBlob == null and .sha256 == $hash
+      and ((.content | @base64d | fromjson | .combinations |
+        map(.package | {package:.name,version,variant,target:.system}) | sort) ==
+        ($missing | sort))))
 ' "$scratch/bot/prepared.json" >/dev/null
 if GITHUB_SHA="$CATALOG_POLICY_REVISION" bash "$script" "$xtask" nginx 1.1 "$scratch/wrong-base"; then
   echo 'Unexpectedly prepared an update for a different base.' >&2

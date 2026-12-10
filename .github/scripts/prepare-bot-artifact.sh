@@ -29,7 +29,7 @@ while IFS= read -r -d '' path; do
   total=$((total + size))
   [[ "$size" -le 4194304 && "$total" -le 6291456 ]]
   hash=$(sha256sum "$scratch/bot-blob" | cut -d' ' -f1)
-  base64 -w0 "$scratch/bot-blob" > "$scratch/bot-base64"
+  base64 < "$scratch/bot-blob" | tr -d '\n' > "$scratch/bot-base64"
   jq -cn --arg path "$path" --arg before "$before" --arg hash "$hash" \
     --rawfile content "$scratch/bot-base64" \
     '{path:$path,beforeBlob:($before | select(. != "") // null),sha256:$hash,content:$content}' \
