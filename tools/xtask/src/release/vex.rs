@@ -222,7 +222,8 @@ fn review() -> Result<(Value, Assessment)> {
     }
     patch_hashes.sort();
     let purl = text(&policy, "purl")?;
-    if purl_scope(&purl)?.1 != format!("{:x}", Sha256::digest(patch_hashes.join("\n").as_bytes())) {
+    let patch_digest = Sha256::digest(patch_hashes.join("\n").as_bytes());
+    if purl_scope(&purl)?.1 != crate::sha256_hex(patch_digest) {
         return Err("VEX package identity differs from its exact patch set".into());
     }
     let statuses = validate(

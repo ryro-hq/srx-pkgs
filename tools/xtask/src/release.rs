@@ -46,7 +46,7 @@ fn digest(path: &Path) -> Result<String> {
     if total != meta.len() {
         return Err("release artifact changed".into());
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(crate::sha256_hex(hash.finalize()))
 }
 fn encode(path: &Path, value: &Value) -> Result {
     fs::write(path, serde_json::to_vec_pretty(value)?)?;
@@ -484,9 +484,13 @@ mod tests {
     #[test]
     fn release_checksums_bind_bytes_and_reject_symlinks() {
         let temp = tempfile::tempdir().unwrap();
-        fs::write(temp.path().join("artifact"), "first").unwrap();
+        fs::write(temp.path().join("artifact"), b"s").unwrap();
         checksums(temp.path()).unwrap();
         let first = fs::read(temp.path().join("SHA256SUMS")).unwrap();
+        assert_eq!(
+            first,
+            b"043a718774c572bd8a25adbeb1bfcd5c0256ae11cecf9f9c3f925d0e52beaf89  artifact\n"
+        );
         fs::write(temp.path().join("artifact"), "changed").unwrap();
         checksums(temp.path()).unwrap();
         assert_ne!(first, fs::read(temp.path().join("SHA256SUMS")).unwrap());

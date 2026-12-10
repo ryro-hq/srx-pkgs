@@ -13,6 +13,15 @@ mod qualification;
 mod release;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
+fn sha256_hex(digest: sha2::digest::Output<sha2::Sha256>) -> String {
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        write!(hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
+}
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
