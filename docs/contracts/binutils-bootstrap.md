@@ -8,7 +8,7 @@ in the action. It is an experimental bootstrap component, not a complete managed
 toolchain or qualified catalog release.
 
 ```srx
-inputs { pkgs = "path:../syrox-pkgs"; }
+inputs { pkgs = "path:../srx-pkgs"; }
 pub let tools = pkgs.binutils_bootstrap { version = "2.47"; };
 ```
 

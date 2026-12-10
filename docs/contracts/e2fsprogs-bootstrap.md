@@ -9,7 +9,7 @@ toolchain inventory is part of build identity. This is a bootstrap input for
 builder development, not a toolchain-independent system component.
 
 ```srx
-inputs { pkgs = "path:../syrox-pkgs"; }
+inputs { pkgs = "path:../srx-pkgs"; }
 pub let filesystem_tools = pkgs.e2fsprogs_bootstrap { version = "1.47.4"; };
 ```
 
