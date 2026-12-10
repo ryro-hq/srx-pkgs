@@ -52,7 +52,7 @@ fn digest(path: &Path) -> Result<String> {
     if size != meta.len() {
         return Err("qualification input changed".into());
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(crate::sha256_hex(hash.finalize()))
 }
 fn hosts(document: &Value) -> Result<&Vec<Value>> {
     let rows = document["include"]
