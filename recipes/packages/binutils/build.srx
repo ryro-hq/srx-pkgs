@@ -34,6 +34,8 @@ fn program(version: PackagePinText) -> Build {
     let environment = [
         builders::process::env("CC", build_path(BuildPath::Host("/usr/bin/gcc"))),
         builders::process::env("CXX", build_path(BuildPath::Host("/usr/bin/g++"))),
+        // This C/C++ bootstrap uses a seed without the GNAT frontend.
+        builders::process::env("acx_cv_cc_gcc_supports_ada", build_text("no")),
         builders::process::env("CFLAGS", build_text("-O2 -g0")),
         builders::process::env("CXXFLAGS", build_text("-O2 -g0")),
         builders::process::env("LDFLAGS", build_text("-static")),
