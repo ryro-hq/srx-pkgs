@@ -59,6 +59,7 @@ jobs:
           cargo xtask security tools --output "$RUNNER_TEMP/srx-tools" --tool workflows
           echo "$RUNNER_TEMP/srx-tools" >> "$GITHUB_PATH"
       - run: cargo xtask security workflows
+      - run: python3 .github/scripts/test-qualification-network.py
   core:
     runs-on: ubuntu-24.04
     steps:
@@ -212,12 +213,9 @@ jobs:
           path: .store
           key: store-${{ matrix.host }}-${{ matrix.system }}-${{ matrix.identity }}-${{ hashFiles('.syrox-core', '.environment/SHA256SUMS') }}
       - name: Configure exact source permissions
-        run: |
-          {
-            printf '[build]\nhost-toolchain = "/usr"\n[network]\nallow-https-redirect-origins = ["https://release-assets.githubusercontent.com/"]\nallow-https = [\n'
-            jq -r '.versions[].package.source_url | @json + ","' Catalog.lock | sort -u
-            printf '"https://ftp.gnu.org/gnu/glibc/glibc-2.44.tar.xz",\n]\n'
-          } > build.toml
+        env:
+          IDENTITY: ${{ matrix.identity }}
+        run: bash .github/scripts/qualification-network.sh "$IDENTITY" > build.toml
       - name: Build, run, validate HTTP and import offline in the VM
         working-directory: .core
         env:
