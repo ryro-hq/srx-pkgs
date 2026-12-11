@@ -36,9 +36,9 @@ primary `6D4EEB02AD834703510B117680CB727A20C79BB2` (Paul D. Smith).
 The GNU keyring's subkey certification expired on **2026-10-20 21:36:15 UTC**,
 so current verification also reports **EXPKEYSIG**. Retrieving the same primary
 key from the Ubuntu public keyserver preserved that expiry; no renewed
-certification was found. The minimized public key is retained in
+certification was found. The GNU keyring export retaining the historical signing subkey is in
 [`keys/make.asc`](../../keys/make.asc), SHA-256
-`d2e9570fa913c8c03168580e5fba3ad33b9b3649aa424f1d1537b2f1b525e7c2`.
+`f42ad633d3e11f2e937147cdff7af913724a51fc6d184d1023201ed1c2b16a8f`.
 
 This experiment pins a historical source whose signature predates that expiry.
 It does not claim a currently valid signing subkey, suppress expiry diagnostics,

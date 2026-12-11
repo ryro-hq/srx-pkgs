@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       heavy: ${{ steps.changes.outputs.heavy }}
+      bootstrap: ${{ steps.bootstrap.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,6 +44,22 @@ jobs:
           else
             cargo xtask ci classify "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
             cargo xtask ci commits "$BASE_SHA" "$HEAD_SHA"
+          fi
+      - id: bootstrap
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- .syrox-core main.srx Syrox.lock recipes/support.srx \
+            recipes/builders/{recipe,process}.srx recipes/lib/platform.srx \
+            recipes/packages/{binutils,e2fsprogs,make} assets/{binutils-probe-x86_64.s,make-binutils-probe.mk} \
+            keys/{binutils,e2fsprogs,make}.asc .github/scripts/bootstrap-{vm,guest,sources}.sh .github/workflows/catalog.yml \
+            .github/actions/core .github/qualification-hosts.json .github/catalog-guest.Containerfile; then
+            echo run=false >> "$GITHUB_OUTPUT"
+          else
+            test "$?" -eq 1
+            echo run=true >> "$GITHUB_OUTPUT"
           fi
   security:
     uses: ./.github/workflows/security.yml
@@ -253,6 +270,33 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+  bootstrap-tools:
+    name: Experimental bootstrap tools (Ubuntu KVM)
+    needs: [changes, environment]
+    if: needs.changes.outputs.bootstrap == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 115
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/core
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: environment-ubuntu-24.04
+          path: .environment
+      - name: Build three experimental tools and run both Managed consumers
+        run: bash .github/scripts/bootstrap-vm.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: experimental-bootstrap-ubuntu
+          path: .evidence/bootstrap-tools/
+          include-hidden-files: true
+          if-no-files-found: error
+
   manifests:
     name: manifest (${{ matrix.host }})
     needs: [check, qualify]
@@ -357,12 +401,16 @@ jobs:
 
   success:
     if: always()
-    needs: verify
+    needs: [changes, verify, bootstrap-tools]
     runs-on: ubuntu-24.04
     steps:
       - env:
           RESULT: ${{ needs.verify.result }}
-        run: test "$RESULT" = success
+          EXPERIMENT: ${{ needs.bootstrap-tools.result }}
+          EXPECT_EXPERIMENT: ${{ needs.changes.outputs.bootstrap }}
+        run: |
+          test "$RESULT" = success
+          if [ "$EXPECT_EXPERIMENT" = true ]; then test "$EXPERIMENT" = success; else test "$EXPERIMENT" = skipped; fi
 
   publish:
     needs: [changes, verify]
