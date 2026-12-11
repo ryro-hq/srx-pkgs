@@ -96,6 +96,50 @@ fn relation(from: &str, kind: &str, to: &str) -> Value {
     json!({"spdxElementId":from,"relationshipType":kind,"relatedSpdxElement":to})
 }
 
+struct NginxBundle {
+    identity: String,
+    version: String,
+    variant: String,
+    system: String,
+    digest: String,
+}
+
+fn nginx_inventory(
+    bundles: &[NginxBundle],
+    components: &[Value],
+    static_zlib_version: Option<&str>,
+) -> Result<(Vec<Value>, Vec<Value>)> {
+    let component = |name: &str, version: &str| {
+        components
+            .iter()
+            .find(|entry| entry["name"] == name && entry["versionInfo"] == version)
+            .and_then(|entry| entry["SPDXID"].as_str())
+            .ok_or("nginx component missing from qualified SBOM")
+    };
+    let mut files = Vec::new();
+    let mut relations = Vec::new();
+    for bundle in bundles {
+        let file = format!("SPDXRef-Bundle-{}", bundle.identity);
+        files.push(json!({"SPDXID":file,"fileName":format!("./{}.bundle", bundle.identity),
+            "comment":format!("Qualified nginx {} {} {}", bundle.version, bundle.variant, bundle.system),
+            "checksums":[{"algorithm":"SHA256","checksumValue":bundle.digest}],
+            "copyrightText":"NOASSERTION","licenseConcluded":"NOASSERTION"}));
+        relations.push(relation("SPDXRef-DOCUMENT", "DESCRIBES", &file));
+        relations.push(relation(
+            &file,
+            "GENERATED_FROM",
+            component("nginx", &bundle.version)?,
+        ));
+        if bundle.variant == "default" {
+            let zlib = static_zlib_version.ok_or("missing static zlib license policy")?;
+            for (name, version) in [("libressl", "4.4.1"), ("pcre2", "10.49"), ("zlib", zlib)] {
+                relations.push(relation(&file, "STATIC_LINK", component(name, version)?));
+            }
+        }
+    }
+    Ok((files, relations))
+}
+
 pub(super) fn catalog(directory: &Path) -> Result {
     let policy = read(Path::new("security/package-licenses.json"))?;
     let lock = read(Path::new("Catalog.lock"))?;
@@ -105,6 +149,7 @@ pub(super) fn catalog(directory: &Path) -> Result {
     let mut packages = Vec::new();
     let mut relations = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut nginx_bundles = Vec::new();
     let mut gnu = false;
     let mut musl = false;
     for report in manifest["packages"]
@@ -132,6 +177,15 @@ pub(super) fn catalog(directory: &Path) -> Result {
         if report["bundle_sha256"] != digest(&bundle)? {
             return Err("release bundle changed after qualification".into());
         }
+        if name == "nginx" {
+            nginx_bundles.push(NginxBundle {
+                identity: identity.clone(),
+                version: version.clone(),
+                variant: text(&locked["package"], "variant")?,
+                system: text(&locked["package"], "system")?,
+                digest: text(report, "bundle_sha256")?,
+            });
+        }
         if seen.insert(format!("{name}@{version}")) {
             let pin = policy["packages"]
                 .as_array()
@@ -147,6 +201,31 @@ pub(super) fn catalog(directory: &Path) -> Result {
             packages.push(upstream(directory, pin, packages.len())?);
         }
     }
+    let static_zlib_version = if nginx_bundles
+        .iter()
+        .any(|bundle| bundle.variant == "default")
+    {
+        let approvals = policy["packages"]
+            .as_array()
+            .ok_or("missing package license policy")?;
+        let zlib = approvals
+            .iter()
+            .find(|entry| entry["role"] == "nginx-static-zlib")
+            .ok_or("missing static zlib source/license policy")?;
+        let source = fs::read_to_string(text(zlib, "recipe_source")?)?;
+        if !source.contains(&format!("\"{}\"", text(zlib, "sha256")?))
+            || !source.contains(&format!("\"{}\"", text(zlib, "url")?))
+        {
+            return Err("zlib source differs from reviewed license policy".into());
+        }
+        packages.push(upstream(directory, zlib, packages.len())?);
+        Some(text(zlib, "version")?)
+    } else {
+        None
+    };
+    let (nginx_files, nginx_relations) =
+        nginx_inventory(&nginx_bundles, &packages, static_zlib_version.as_deref())?;
+    relations.extend(nginx_relations);
     if gnu {
         let libc = policy["packages"]
             .as_array()
@@ -202,15 +281,14 @@ pub(super) fn catalog(directory: &Path) -> Result {
         ));
     }
     legal_files(Path::new("."), &directory.join("licenses/srx-pkgs"))?;
-    encode(
-        &directory.join("sbom.spdx.json"),
-        &document(
-            "ryro-hq/srx-pkgs",
-            &format!("https://github.com/ryro-hq/srx-pkgs/sbom/{commit}"),
-            packages,
-            relations,
-        ),
-    )?;
+    let mut sbom = document(
+        "ryro-hq/srx-pkgs",
+        &format!("https://github.com/ryro-hq/srx-pkgs/sbom/{commit}"),
+        packages,
+        relations,
+    );
+    sbom["files"] = json!(nginx_files);
+    encode(&directory.join("sbom.spdx.json"), &sbom)?;
     scan(directory)
 }
 fn upstream(directory: &Path, policy: &Value, index: usize) -> Result<Value> {
@@ -451,6 +529,37 @@ pub(super) fn checksums(directory: &Path) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn static_dependencies_belong_to_the_qualified_default_bundle() {
+        let components = [("nginx","1.30.8"),("libressl","4.4.1"),("pcre2","10.49"),("zlib","1.3.2")]
+            .map(|(name,version)| json!({"name":name,"versionInfo":version,"SPDXID":format!("SPDXRef-{name}")}));
+        let bundles = ["minimal", "default"].map(|variant| NginxBundle {
+            identity: variant.into(),
+            version: "1.30.8".into(),
+            variant: variant.into(),
+            system: "linux-x86_64-gnu".into(),
+            digest: format!("{variant}-digest"),
+        });
+        let (files, relations) = nginx_inventory(&bundles, &components, Some("1.3.2")).unwrap();
+        assert_eq!(files.len(), 2);
+        for (file, bundle) in files.iter().zip(&bundles) {
+            assert_eq!(file["checksums"][0]["checksumValue"], bundle.digest);
+            assert_eq!(file["fileName"], format!("./{}.bundle", bundle.identity));
+        }
+        let links: Vec<_> = relations
+            .into_iter()
+            .filter(|r| r["relationshipType"] == "STATIC_LINK")
+            .collect();
+        assert_eq!(
+            links,
+            ["libressl", "pcre2", "zlib"].map(|name| relation(
+                "SPDXRef-Bundle-default",
+                "STATIC_LINK",
+                &format!("SPDXRef-{name}")
+            ))
+        );
+    }
+
     #[test]
     fn unknown_matching_and_licenses_never_become_a_safe_release() {
         assert!(validate_sbom(&json!({"spdxVersion":"SPDX-2.3", "packages":[]})).is_err());
