@@ -51,9 +51,7 @@ jobs:
           CATALOG_POLICY_REVISION: ${{ inputs.policy_revision }}
           PACKAGE: ${{ inputs.package }}
           VERSION: ${{ inputs.version }}
-        run: |
-          cargo xtask updates prepare "$PACKAGE" "$VERSION" --output "$RUNNER_TEMP/prepared-updates"
-          cat "$RUNNER_TEMP/prepared-updates/draft.md" >> "$GITHUB_STEP_SUMMARY"
+        run: cargo xtask updates prepare "$PACKAGE" "$VERSION" --output "$RUNNER_TEMP/prepared-updates"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: prepared-updates

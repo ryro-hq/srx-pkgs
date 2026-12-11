@@ -11,6 +11,7 @@ mod policy;
 mod projections;
 mod qualification;
 mod release;
+mod updates;
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
 fn root() -> PathBuf {
@@ -98,9 +99,20 @@ fn suite(name: &str) -> Result {
     }
 }
 fn execute() -> Result {
-    env::set_current_dir(root())?;
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let [
+        "updates",
+        "prepare",
+        package,
+        version,
+        "--output",
+        directory,
+    ] = args.as_slice()
+    {
+        return updates::prepare(package, version, Path::new(directory));
+    }
+    env::set_current_dir(root())?;
     match args.as_slice() {
         ["check"] => {
             run("cargo", &["fmt", "--all", "--", "--check"])?; format(false)?;
@@ -112,10 +124,6 @@ fn execute() -> Result {
         ["fmt"] => { run("cargo", &["fmt", "--all"])?; format(true) }
         ["test", "--suite", name] => suite(name),
         ["examples", "k3s", "--output", destination] => examples::prepare(Path::new(destination)),
-        ["updates", "prepare", package, version, "--output", directory] => {
-            let xtask = env::current_exe()?;
-            run("bash", &[".github/scripts/prepare-updates.sh", xtask.to_str().ok_or("non-UTF8 xtask path")?, package, version, directory])
-        }
         ["updates", "missing-runtime-profiles", directory] => {
             println!("{}", serde_json::to_string(&release::missing_dependency_profiles(Path::new(directory))?)?);
             Ok(())

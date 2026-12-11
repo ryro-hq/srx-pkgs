@@ -50,7 +50,7 @@ default and prior pins. Review key rotations separately: verify the new
 fingerprint out of band and retain a way to verify historical releases. Never
 learn or replace a trusted key from an update candidate.
 
-To prepare an exact candidate locally, use the pinned `srx`, GnuPG and `jq`:
+To prepare an exact candidate locally, use the pinned `srx` and GnuPG:
 
 ```sh
 cargo xtask updates prepare PACKAGE VERSION --output /absolute/new/output
