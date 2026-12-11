@@ -55,7 +55,8 @@ jobs:
             recipes/builders/{recipe,process}.srx recipes/lib/platform.srx \
             recipes/packages/{binutils,e2fsprogs,make} assets/{binutils-probe-x86_64.s,make-binutils-probe.mk} \
             keys/{binutils,e2fsprogs,make}.asc .github/scripts/bootstrap-{vm,guest,sources}.sh .github/workflows/catalog.yml \
-            .github/actions/core .github/qualification-hosts.json .github/catalog-guest.Containerfile; then
+            .github/actions/core .github/qualification-hosts.json .github/catalog-guest.Containerfile \
+            tools/xtask/src/{qualification,policy}.rs security/tools.json; then
             echo run=false >> "$GITHUB_OUTPUT"
           else
             test "$?" -eq 1
@@ -142,7 +143,7 @@ jobs:
         id: vm-cache
         with:
           path: .environment
-          key: catalog-vm-${{ matrix.host }}-linux-6.12.109-${{ hashFiles('.syrox-core', '.github/qualification-hosts.json', 'tools/xtask/src/qualification.rs', '.core/tests/vm/*.Containerfile', '.core/crates/syrox/tests/vm_support/prepare.rs') }}
+          key: catalog-vm-${{ matrix.host }}-linux-6.12.109-${{ hashFiles('.syrox-core', '.github/qualification-hosts.json', '.github/catalog-guest.Containerfile', 'tools/xtask/src/qualification.rs', 'tools/xtask/src/policy.rs', 'security/tools.json', '.core/tests/vm/*.Containerfile', '.core/crates/syrox/tests/vm_support/prepare.rs') }}
       - name: Build the isolated Linux environment
         if: steps.vm-cache.outputs.cache-hit != 'true'
         working-directory: .core
