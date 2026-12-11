@@ -99,8 +99,9 @@ the [format reset](releases.md).
 
 The catalog workflow tests exercise preparation with both reviewed and
 missing runtime profiles and verify that a rejected source cannot produce a
-patch. The publication test uses a mock job token and rejects mutable or
-draft releases and tags that do not resolve to the expected commit.
+patch. The publication test exercises the two read-only API responses and rejects
+mutable or draft releases and tags that do not resolve to the expected commit.
+The workflow supplies the job token to those API calls after publishing.
 
 Before enabling bot proposals, validate an actual `updates.yml` dispatch and
 its `prepared-<batch_id>-<run_id>` artifact with the deployed `ryro-bot`.

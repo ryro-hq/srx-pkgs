@@ -12,10 +12,12 @@ use std::{
 };
 mod dependencies;
 mod evidence;
+mod published;
 mod vex;
 pub(super) use vex::nginx_patch_module;
 
 pub(super) use evidence::execute as package_evidence;
+pub(super) use published::{publish_draft, verify as verify_published};
 
 pub(super) fn dependency_scopes() -> Result {
     dependencies::scopes()

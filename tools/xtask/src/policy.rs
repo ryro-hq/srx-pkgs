@@ -476,7 +476,18 @@ pub(super) fn workflows() -> Result {
     }
     super::run("shellcheck", &["--version"])?;
     super::run("actionlint", &[])?;
-    super::run("bash", &[".github/scripts/test-published-release.sh"])?;
+    super::run(
+        "cargo",
+        &[
+            "test",
+            "--locked",
+            "-p",
+            "xtask",
+            "--bin",
+            "xtask",
+            "release::published::tests",
+        ],
+    )?;
     super::run(
         "cargo",
         &["test", "--locked", "-p", "xtask", "--test", "updates"],

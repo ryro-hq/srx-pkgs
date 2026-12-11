@@ -145,6 +145,8 @@ fn execute() -> Result {
         ["ci", "commits", base, head] => policy::commits(base, head),
         ["release", "catalog", directory] => release::catalog(Path::new(directory)),
         ["release", "checksums", directory] => release::checksums(Path::new(directory)),
+        ["release", "publish-draft", sha] => release::publish_draft(sha),
+        ["release", "verify-published", sha] => release::verify_published(sha),
         ["security", "audit"] => run("cargo", &["deny", "--locked", "check"]),
         _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | updates prepare PACKAGE VERSION --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
     }

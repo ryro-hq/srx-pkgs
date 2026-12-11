@@ -445,7 +445,4 @@ jobs:
       - name: Publish the checked draft and verify the immutable result
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="catalog-$GITHUB_SHA"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false
-          bash .github/scripts/verify-published-release.sh "$tag" "$GITHUB_SHA"
+        run: cargo xtask release publish-draft "$GITHUB_SHA"
