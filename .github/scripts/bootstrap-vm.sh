@@ -24,19 +24,35 @@ bash .github/scripts/bootstrap-sources.sh "$scratch/sources" "$root" | tee "$log
 test -c /dev/kvm
 sudo chown "$(id -u):$(id -g)" /dev/kvm
 sudo chmod 660 /dev/kvm
-export MSB_HOME=$scratch/msb-home MSB_PATH=$envdir/msb MSB_LIBKRUNFW_PATH=$envdir/libkrunfw.so.5.6.1
+export MSB_PATH=$envdir/msb MSB_LIBKRUNFW_PATH=$envdir/libkrunfw.so.5.6.1
 chmod +x "$MSB_PATH"
 name=bootstrap-tools
 image=syrox-bootstrap:ci
-"$MSB_PATH" load --input "$envdir/image.tar" --tag "$image"
+create_attempted=false
+# Agent and control sockets are derived from MSB_HOME and must fit sockaddr_un.
+MSB_HOME=$(mktemp -d /tmp/msb.XXXXXXXX)
+export MSB_HOME
 cleanup() {
-  rc=$?
+  local rc=$? registered
   trap - EXIT
-  if ! "$MSB_PATH" rm --force "$name"; then echo 'VM cleanup unconfirmed' >&2; exit 1; fi
-  echo destroyed > "$logs/cleanup.txt"
+  if [[ $create_attempted == true ]]; then
+    registered=$("$MSB_PATH" ls --quiet)
+    if [[ $registered == "$name" ]]; then
+      "$MSB_PATH" rm --force "$name"
+      echo destroyed > "$logs/cleanup.txt"
+    elif [[ -z $registered && $rc -ne 0 ]]; then
+      echo absent > "$logs/cleanup.txt"
+    else
+      echo 'VM cleanup unconfirmed' >&2
+      exit 1
+    fi
+  fi
+  rm -rf -- "$MSB_HOME"
   exit "$rc"
 }
 trap cleanup EXIT
+"$MSB_PATH" load --input "$envdir/image.tar" --tag "$image"
+create_attempted=true
 "$MSB_PATH" create "$image" --pull never --name "$name" --init /usr/lib/systemd/systemd \
   --cpus 1 --max-cpus 1 --memory 2G --max-memory 2G --max-duration 95m --no-net \
   --mount-dir "$scratch/catalog:/catalog:ro,uid=1000,gid=1000" --mount-dir "$bundle:/candidate:ro,uid=1000,gid=1000" \
