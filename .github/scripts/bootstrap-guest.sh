@@ -7,7 +7,7 @@ if [[ $EUID == 0 ]]; then
   systemctl start user@1000.service
   for _ in {1..100}; do test -S /run/user/1000/bus && break; sleep .1; done
   test -S /run/user/1000/bus
-  exec runuser -u syrox -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus bash "$0"
+  exec /usr/sbin/runuser -u syrox -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus bash "$0"
 fi
 test "$(id -u)" = 1000
 test "$(uname -m)" = x86_64
@@ -15,7 +15,20 @@ grep -qx 'ID=ubuntu' /etc/os-release
 cd /catalog
 cli=/candidate/srx
 cfg=/evidence/build.toml
-printf '[build]\nhost-toolchain = "/usr"\n' > "$cfg"
+worker_pin=$(python3 -c 'import json; print(json.load(open("/candidate/manifest.json"))["binaries"]["syrox-worker"])')
+[[ $worker_pin =~ ^[0-9a-f]{64}$ ]]
+mkdir -m 700 /run/user/1000/srx-b
+cat > "$cfg" <<EOF
+[build]
+host-toolchain = "/usr"
+
+[build.managed]
+worker = "/candidate/syrox-worker"
+worker-sha256 = "$worker_pin"
+scope = "user"
+user-bus = "/run/user/1000/bus"
+socket-parent = "/run/user/1000/srx-b"
+EOF
 declare -A artifacts actions receipts
 names=(bootstrap_e2fsprogs_1_47_4_gnu bootstrap_binutils_2_47_gnu bootstrap_make_4_4_1_gnu
        source_built_binutils_probe source_built_make_binutils_probe)
