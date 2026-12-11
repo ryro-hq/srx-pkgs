@@ -69,6 +69,22 @@ cmp "$scratch/expected" "$CACHE_MOCK_REMOTE/requests"
 bash "$script" publish "$cache"
 cmp "$scratch/expected" "$CACHE_MOCK_REMOTE/requests"
 
+# A new release shares the first object and adds an object and a manifest.
+next=$scratch/next
+mkdir -p "$next"/{objects,results}/sha256
+cp "$cache/$object" "$next/$object"
+next_object=$(printf 'second object' | sha256sum)
+next_result=$(printf 'second result' | sha256sum)
+next_object=objects/sha256/${next_object%% *}
+next_result=results/sha256/${next_result%% *}
+printf 'second object' > "$next/$next_object"
+printf 'second result' > "$next/$next_result"
+bash "$script" publish "$next"
+cmp "$cache/$object" "$CACHE_MOCK_REMOTE/$object"
+cmp "$cache/$manifest" "$CACHE_MOCK_REMOTE/$manifest"
+cmp "$next/$next_object" "$CACHE_MOCK_REMOTE/$next_object"
+cmp "$next/$next_result" "$CACHE_MOCK_REMOTE/$next_result"
+
 for bad_reply in corrupt encoded; do
   : > "$CACHE_MOCK_REMOTE/requests"
   if CACHE_MOCK_MODE=$bad_reply bash "$script" publish "$cache"; then

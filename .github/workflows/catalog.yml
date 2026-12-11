@@ -60,6 +60,7 @@ jobs:
           echo "$RUNNER_TEMP/srx-tools" >> "$GITHUB_PATH"
       - run: cargo xtask security workflows
       - run: bash .github/scripts/test-catalog-cache.sh
+      - run: bash .github/scripts/test-catalog-draft.sh
   core:
     runs-on: ubuntu-24.04
     steps:
@@ -380,10 +381,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/core
         if: vars.CATALOG_CACHE_ENABLED == 'true'
-      - name: Require immutable releases before publication
-        env:
-          GH_TOKEN: ${{ secrets.CATALOG_IMMUTABILITY_READ_TOKEN || github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq .enabled)" = true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release
@@ -391,7 +388,7 @@ jobs:
       - name: Verify release bytes and archive the complete payload
         run: |
           (cd .release && sha256sum --check SHA256SUMS)
-          tar -czf catalog-payload.tar.gz -C .release .
+          tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C .release . | gzip -n > catalog-payload.tar.gz
           sha256sum catalog-payload.tar.gz > catalog-payload.tar.gz.sha256
       - name: Bind release bytes to the trusted publishing workflow
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
@@ -422,41 +419,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CACHE_ENABLED: ${{ vars.CATALOG_CACHE_ENABLED }}
         run: |
-          tag="catalog-$GITHUB_SHA"
           gh attestation verify catalog-payload.tar.gz --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/catalog.yml" --source-digest "$GITHUB_SHA"
           gh attestation trusted-root > trusted_root.jsonl
           gh attestation download catalog-payload.tar.gz --repo "$GITHUB_REPOSITORY"
           digest=$(sha256sum catalog-payload.tar.gz | cut -d' ' -f1)
-          for predicate in https://slsa.dev/provenance/v1 https://spdx.dev/Document; do
-            gh attestation verify catalog-payload.tar.gz --repo "$GITHUB_REPOSITORY" \
-              --bundle "sha256:$digest.jsonl" --custom-trusted-root trusted_root.jsonl \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/catalog.yml" \
-              --source-digest "$GITHUB_SHA" --predicate-type "$predicate" --deny-self-hosted-runners
-          done
-          assets=(catalog-payload.tar.gz catalog-payload.tar.gz.sha256 "sha256:$digest.jsonl"
-                  trusted_root.jsonl .release/sbom.spdx.json .release/grype.json
-                  .release/SHA256SUMS Catalog.lock Syrox.lock catalog.toml)
-          if [[ "$CACHE_ENABLED" == true ]]; then
-            assets+=(.cache-release/artifacts.json .cache-release/artifacts.sig)
-          fi
-          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "$tag" \
-            --notes 'Native GNU/musl qualification in pinned Debian and Ubuntu userspaces on Linux 6.12.109. Canonical Debian bundles, separate userspace manifests, pinned upstream provenance and offline runtime checks.' \
-            "${assets[@]}"
-          if [[ "$CACHE_ENABLED" == true ]]; then
-            draft_url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json apiUrl,isDraft --jq 'select(.isDraft) | .apiUrl')
-            draft=${draft_url#"https://api.github.com/repos/$GITHUB_REPOSITORY/releases/"}
-            [[ "$draft" =~ ^[0-9]+$ ]]
-            gh api "repos/$GITHUB_REPOSITORY/releases/$draft" > "$RUNNER_TEMP/cache-release-draft.json"
-            jq -e --arg sha "$GITHUB_SHA" --arg tag "$tag" \
-              '.draft and .target_commitish == $sha and .tag_name == $tag' "$RUNNER_TEMP/cache-release-draft.json"
-            for file in .cache-release/artifacts.{json,sig}; do
-              hash=$(sha256sum < "$file")
-              jq -e --arg name "${file##*/}" --arg digest "sha256:${hash%% *}" \
-                '[.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1' \
-                "$RUNNER_TEMP/cache-release-draft.json"
-            done
-          fi
+          mv "sha256:$digest.jsonl" attestations.jsonl
+          bash .github/scripts/catalog-draft.sh prepare
       - name: Publish immutable cache objects and verify public readback
         if: vars.CATALOG_CACHE_ENABLED == 'true'
         env:
@@ -464,15 +433,16 @@ jobs:
           CATALOG_CACHE_WRITE_ORIGIN: ${{ vars.CATALOG_CACHE_WRITE_ORIGIN }}
           CATALOG_CACHE_READ_ORIGIN: ${{ vars.CATALOG_CACHE_READ_ORIGIN }}
         run: bash .github/scripts/catalog-cache.sh publish .cache-release
-      - name: Recheck immutability before exposing the release
-        env:
-          GH_TOKEN: ${{ secrets.CATALOG_IMMUTABILITY_READ_TOKEN || github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq .enabled)" = true
-      - name: Publish the verified catalog release
+      - name: Recheck the draft, promote it and verify the immutable tag
         env:
           GH_TOKEN: ${{ github.token }}
+          CACHE_ENABLED: ${{ vars.CATALOG_CACHE_ENABLED }}
         run: |
+          bash .github/scripts/catalog-draft.sh verify
+          read -r draft < "$RUNNER_TEMP/catalog-draft.id"
           tag="catalog-$GITHUB_SHA"
-          gh release edit "$tag" --draft=false
-          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .immutable)" = true
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$draft" -F draft=false > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e \
+            --argjson id "$draft" --arg tag "$tag" --arg sha "$GITHUB_SHA" \
+            '.id == $id and .tag_name == $tag and .target_commitish == $sha and .immutable == true and .draft == false'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/tags/$tag" --jq .sha)" = "$GITHUB_SHA"
