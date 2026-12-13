@@ -112,22 +112,26 @@ fn execute() -> Result {
     {
         return updates::prepare(package, version, Path::new(directory));
     }
+    if let ["release", "publish-draft", sha, id, assets @ ..] = args.as_slice() {
+        return release::publish_draft(sha, id, assets);
+    }
     env::set_current_dir(root())?;
     match args.as_slice() {
         ["check"] => {
             run("cargo", &["fmt", "--all", "--", "--check"])?; format(false)?;
             for args in [["catalog", "generate", ".", "--check"].as_slice(), &["catalog", "check", "."], &["catalog", "lock", ".", "--check"]] { print!("{}", srx(args)?); }
             release::nginx_patch_module(false)?;
-            release::check_dependency_profiles()?;
+            release::check_qualification_policies(Path::new("."))?;
             suite("all")
         }
         ["fmt"] => { run("cargo", &["fmt", "--all"])?; format(true) }
         ["test", "--suite", name] => suite(name),
         ["examples", "k3s", "--output", destination] => examples::prepare(Path::new(destination)),
         ["updates", "missing-runtime-profiles", directory] => {
-            println!("{}", serde_json::to_string(&release::missing_dependency_profiles(Path::new(directory))?)?);
+            println!("{}", serde_json::to_string(&release::missing_dependency_profiles(Path::new(directory), None)?)?);
             Ok(())
         }
+        ["qualification", "precheck", directory] => release::check_qualification_policies(Path::new(directory)),
         ["qualification", command, rest @ ..] => qualification::execute(command, rest),
         ["evidence", rest @ ..] => release::package_evidence(rest),
         ["security", "exceptions"] => policy::exceptions(),
@@ -145,10 +149,9 @@ fn execute() -> Result {
         ["ci", "commits", base, head] => policy::commits(base, head),
         ["release", "catalog", directory] => release::catalog(Path::new(directory)),
         ["release", "checksums", directory] => release::checksums(Path::new(directory)),
-        ["release", "publish-draft", sha] => release::publish_draft(sha),
         ["release", "verify-published", sha] => release::verify_published(sha),
         ["security", "audit"] => run("cargo", &["deny", "--locked", "check"]),
-        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | updates prepare PACKAGE VERSION --output PATH | qualification matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
+        _ => Err("use cargo xtask check | fmt | test --suite all|projections|authoring|examples | examples k3s --output PATH | updates prepare PACKAGE VERSION --output PATH | qualification precheck|matrix|record|verify ... | security audit|exceptions|workflows ...".into()),
     }
 }
 fn main() -> ExitCode {

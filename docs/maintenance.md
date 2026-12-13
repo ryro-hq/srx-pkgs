@@ -71,18 +71,37 @@ signed-source evidence, `index.json` binding both files to the base SHA and
 their SHA-256 digests, and `draft.md` as a human-readable preview.
 
 The bot additionally supplies `batch_id` and `policy_revision`. The same run
-then uploads `prepared-<batch_id>-<run_id>` containing a single `prepared.json`.
-It binds the repository, exact base, run attempt and policy to the staged
-regular files and runtime diagnostics. The bot validates those fields,
-reconstructs the proposed changes without executing the patch, and renders
-the validated diagnostics in the draft PR.
+then uploads `prepared-<batch_id>-<run_id>` containing a single schema 2
+`prepared.json`. It binds the repository, exact base, run attempt and policy to
+the staged regular files and runtime diagnostics. The bot validates those
+fields, reconstructs the proposed changes without executing the patch, and
+renders the validated diagnostics in the draft PR.
 
-An index entry marked `needs_runtime_review` includes each missing package,
-exact version, variant and target; the draft body lists the same rows. This
-is a reviewable patch, not a qualified update. A maintainer must review the
-runtime dependencies and the license policy for every new version. A
-`prepared` entry still needs human review, native qualification and release
-verification.
+Schema 2 carries the entire new contents of each changed file, including
+`Catalog.lock`. The raw bytes are limited to 4 MiB per file and 6 MiB total.
+The serialized `prepared.json`, including Base64 content and metadata, has a
+separate 8 MiB limit. Coordinate a future transport format with `ryro-bot` if
+the full lock no longer fits.
+
+Read the preparation run summary or open `draft.md` and `index.json` in the
+`prepared-updates` artifact. These include the source and license review
+diagnostics even for a bot-created draft. The index lists unresolved entries
+in `missing_source_license_reviews` and `missing_runtime_profiles`. Its
+status is `needs_source_license_review` or `needs_runtime_review` when one
+review is outstanding, and `needs_source_license_and_runtime_review` when
+both are outstanding.
+
+Before native qualification, review the exact upstream source and license
+materials. Record one entry per package and version in
+`security/package-licenses.json`. Its `url` and `sha256` must match
+`Catalog.lock`. Fill in the reviewed `license`, `purl` and `license_files`.
+Review the version's runtime coverage in `security/runtime-dependencies.json`.
+
+Run `cargo xtask qualification precheck .` from the catalog root. It fails
+with a JSON diagnostic when source, license or runtime reviews are missing.
+The Catalog `check` job runs the precheck through `cargo xtask check` before
+it emits the VM matrix. A `prepared` entry still needs human review, native
+qualification and release verification.
 
 ## Qualify
 
@@ -101,9 +120,12 @@ checks the selected artifact against the current locks, and runs the same SPDX,
 license and vulnerability policies as release preflight. It downloads the
 pinned scanner and uses its current validated database. It records both pins
 and the exact qualification report. `check` compares independently regenerated
-evidence and refuses changed database or artifact identities; regenerate on a
-database change. A failed scan can leave an `INCOMPLETE` directory with
-diagnostics; it is not passing evidence and must not be published. These
+evidence and refuses changed database or artifact identities. Regenerate on a
+database change. It compares the full finding entries regardless of order.
+Grype 0.121.0 omits `ignoredMatches` for an empty list. A present field must
+be an array, and `matches` must always be present as an array. Ignored
+findings must match the exact reviewed VEX scope. A failed scan can leave an
+`INCOMPLETE` directory with diagnostics. Publish only passing evidence. These
 commands are not a substitute for both VM runs or signed release attestation.
 Retained source archives can be reused only after checking their reviewed
 SHA-256; otherwise the source is downloaded when it is absent.

@@ -112,7 +112,7 @@ fn recipe_scope_at(root: &Path, locked: &Value) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn declaration<'a>(policy: &'a Value, locked: &Value) -> Result<Option<&'a Value>> {
+pub(super) fn declaration<'a>(policy: &'a Value, locked: &Value) -> Result<Option<&'a Value>> {
     if policy["schema"] != 1 {
         return Err("unsupported runtime dependency policy".into());
     }
@@ -155,13 +155,18 @@ pub(super) fn scopes() -> Result {
     Ok(())
 }
 
-pub(super) fn missing_profiles(root: &Path) -> Result<Vec<Value>> {
+pub(super) fn missing_profiles(root: &Path, candidate: Option<(&str, &str)>) -> Result<Vec<Value>> {
     let lock = read(&root.join("Catalog.lock"))?;
     let policy = read(&root.join("security/runtime-dependencies.json"))?;
-    inventory_gaps(root, &lock, &policy)
+    inventory_gaps(root, &lock, &policy, candidate)
 }
 
-fn inventory_gaps(root: &Path, lock: &Value, policy: &Value) -> Result<Vec<Value>> {
+fn inventory_gaps(
+    root: &Path,
+    lock: &Value,
+    policy: &Value,
+    candidate: Option<(&str, &str)>,
+) -> Result<Vec<Value>> {
     let mut missing = Vec::new();
     for locked in lock["versions"]
         .as_array()
@@ -174,6 +179,9 @@ fn inventory_gaps(root: &Path, lock: &Value, policy: &Value) -> Result<Vec<Value
             text(package, "variant")?,
             text(package, "system")?,
         );
+        if candidate.is_some_and(|pair| pair != (name.as_str(), version.as_str())) {
+            continue;
+        }
         match declaration(policy, locked)? {
             Some(profile) => check_scope(root, locked, profile)?,
             None => {
@@ -215,10 +223,34 @@ pub(super) fn resolve(policy: &Value, locked: &Value, outputs: Outputs) -> Resul
     match_outputs(profile, outputs)
 }
 
-fn match_outputs(profile: &Value, outputs: Outputs) -> Result<Dependencies> {
-    let roles = profile["runtime"]
+fn runtime_roles(profile: &Value) -> Result<&serde_json::Map<String, Value>> {
+    profile["runtime"]
         .as_object()
-        .ok_or("missing reviewed runtime output roles")?;
+        .ok_or_else(|| "missing reviewed runtime output roles".into())
+}
+
+pub(super) fn component_identity(component: &str) -> Result<(&str, &str)> {
+    component
+        .split_once('@')
+        .filter(|(name, version)| !name.is_empty() && !version.is_empty())
+        .ok_or_else(|| "runtime output needs an exact catalog component".into())
+}
+
+pub(super) fn declared_components(profile: &Value) -> Result<std::collections::BTreeSet<&str>> {
+    runtime_roles(profile)?
+        .values()
+        .map(|component| {
+            let component = component
+                .as_str()
+                .ok_or("invalid reviewed runtime component")?;
+            component_identity(component)?;
+            Ok(component)
+        })
+        .collect()
+}
+
+fn match_outputs(profile: &Value, outputs: Outputs) -> Result<Dependencies> {
+    let roles = runtime_roles(profile)?;
     if outputs.len() != roles.len() || !outputs.keys().all(|role| roles.contains_key(role)) {
         return Err("verified runtime output roles differ from the dependency review".into());
     }
@@ -226,12 +258,7 @@ fn match_outputs(profile: &Value, outputs: Outputs) -> Result<Dependencies> {
     let mut by_artifact = BTreeMap::new();
     for (role, output) in outputs {
         let component = text(&profile["runtime"], &role)?;
-        if component
-            .split_once('@')
-            .is_none_or(|(name, version)| name.is_empty() || version.is_empty())
-        {
-            return Err("runtime output needs an exact catalog component".into());
-        }
+        component_identity(&component)?;
         if by_artifact
             .insert(output.artifact.clone(), component.clone())
             .is_some_and(|other| other != component)
@@ -286,19 +313,21 @@ mod tests {
             "recipe_sha256": scope
         }]});
         assert_eq!(
-            inventory_gaps(root.path(), &lock, &policy).unwrap(),
+            inventory_gaps(root.path(), &lock, &policy, None).unwrap(),
             vec![
                 json!({"package":"nginx","version":"1.30.9","variant":"minimal","target":"linux-x86_64-musl"})
             ],
         );
         policy["profiles"][0]["versions"] = json!(["1.30.8"]);
         assert_eq!(
-            inventory_gaps(root.path(), &lock, &policy).unwrap().len(),
+            inventory_gaps(root.path(), &lock, &policy, None)
+                .unwrap()
+                .len(),
             2
         );
         policy["profiles"][0]["versions"] = json!(["1.30.9"]);
         policy["profiles"][0]["recipe_sha256"] = json!("wrong");
-        assert!(inventory_gaps(root.path(), &lock, &policy).is_err());
+        assert!(inventory_gaps(root.path(), &lock, &policy, None).is_err());
     }
 
     #[test]

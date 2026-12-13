@@ -173,6 +173,25 @@ fn pin(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+const MAX_BOT_FILE_BYTES: usize = 4 * 1024 * 1024;
+const MAX_BOT_FILES_BYTES: usize = 6 * 1024 * 1024;
+const MAX_PREPARED_JSON_BYTES: usize = 8 * 1024 * 1024;
+
+fn checked_file_total(path: &str, size: usize, previous: usize) -> Result<usize> {
+    if size > MAX_BOT_FILE_BYTES {
+        return Err(
+            format!("{path} is {size} bytes (per-file limit: {MAX_BOT_FILE_BYTES} bytes)").into(),
+        );
+    }
+    let total = previous + size;
+    if total > MAX_BOT_FILES_BYTES {
+        return Err(format!(
+            "adding {path} ({size} bytes) brings the prepared files to {total} bytes (combined limit: {MAX_BOT_FILES_BYTES} bytes)"
+        ).into());
+    }
+    Ok(total)
+}
+
 fn bot_files(checkout: &Path, base: &str, allowed: &[&str]) -> Result<Vec<Value>> {
     let changed =
         output(git(checkout).args(["diff", "--cached", "--name-only", "--no-renames", "-z"]))?;
@@ -204,11 +223,8 @@ fn bot_files(checkout: &Path, base: &str, allowed: &[&str]) -> Result<Vec<Value>
         };
         let blob = format!(":{path}");
         let size = line(git(checkout).args(["cat-file", "-s", &blob]))?.parse::<usize>()?;
-        if size > 4 * 1024 * 1024 || total + size > 6 * 1024 * 1024 {
-            return Err("prepared files exceed bot size limits".into());
-        }
+        total = checked_file_total(path, size, total)?;
         let bytes = output(git(checkout).args(["cat-file", "blob", &blob]))?;
-        total += size;
         files.push(json!({
             "path": path, "beforeBlob": before, "sha256": pin(&bytes),
             "content": STANDARD.encode(bytes)
@@ -279,7 +295,9 @@ pub(super) fn prepare(package: &str, version: &str, destination: &Path) -> Resul
     ] {
         maintenance(root, &checkout, action, args)?;
     }
-    let missing = release::missing_dependency_profiles(&checkout)?;
+    let candidate = Some((package, version));
+    let missing = release::missing_dependency_profiles(&checkout, candidate)?;
+    let missing_sources = release::missing_source_license_reviews(&checkout, candidate)?;
     let name = format!("{package}-{version}");
     let change = format!("changes/{name}.json");
     let allowed = [
@@ -306,8 +324,11 @@ pub(super) fn prepare(package: &str, version: &str, destination: &Path) -> Resul
         doc["missingRuntimeProfiles"] = json!(missing);
         doc["files"] = json!(bot_files(&checkout, &base, &allowed)?);
         let bytes = json_line(doc)?;
-        if bytes.len() > 8 * 1024 * 1024 {
-            return Err("prepared artifact exceeds bot size limit".into());
+        if bytes.len() > MAX_PREPARED_JSON_BYTES {
+            return Err(format!(
+                "prepared.json is {} bytes after base64 and JSON encoding (artifact limit: {MAX_PREPARED_JSON_BYTES} bytes)",
+                bytes.len()
+            ).into());
         }
         Some(bytes)
     } else {
@@ -317,9 +338,34 @@ pub(super) fn prepare(package: &str, version: &str, destination: &Path) -> Resul
         "Prepares `{package} {version}` from its pinned upstream signing authority. Defaults remain unchanged.\n\n\
          Base commit: `{base}`. Signed source, generated catalog and exact locks checked.\n\n"
     );
-    let status = if missing.is_empty() {
-        "prepared"
-    } else {
+    if !missing_sources.is_empty() {
+        draft.push_str(
+            "### Source and license review required before qualification\n\n\
+            Review and update `security/package-licenses.json` for:\n\n",
+        );
+        for row in &missing_sources {
+            let [name, version, reason] =
+                ["package", "version", "reason"].map(|key| row[key].as_str().unwrap_or_default());
+            if let Some(consumer) = row.get("required_by") {
+                let [package, release, variant, target] =
+                    ["package", "version", "variant", "target"]
+                        .map(|key| consumer[key].as_str().unwrap_or_default());
+                writeln!(
+                    draft,
+                    "- `{name}` / `{version}`, required by `{package}` / `{release}` / `{variant}` / `{target}` ({reason})"
+                )?;
+            } else {
+                let [url, sha256] = ["source_url", "source_sha256"]
+                    .map(|key| row[key].as_str().unwrap_or_default());
+                writeln!(
+                    draft,
+                    "- `{name}` / `{version}` / `{url}` / SHA-256 `{sha256}` ({reason})"
+                )?;
+            }
+        }
+        draft.push('\n');
+    }
+    if !missing.is_empty() {
         draft.push_str(
             "### Runtime dependency review required before qualification\n\n\
             Review and update `security/runtime-dependencies.json` for:\n\n",
@@ -331,7 +377,12 @@ pub(super) fn prepare(package: &str, version: &str, destination: &Path) -> Resul
             writeln!(draft, "- `{name}` / `{version}` / `{variant}` / `{target}`")?;
         }
         draft.push('\n');
-        "needs_runtime_review"
+    }
+    let status = match (missing_sources.is_empty(), missing.is_empty()) {
+        (true, true) => "prepared",
+        (true, false) => "needs_runtime_review",
+        (false, true) => "needs_source_license_review",
+        (false, false) => "needs_source_license_and_runtime_review",
     };
     draft
         .push_str("Human review, native qualification and the release gates are still required.\n");
@@ -339,7 +390,8 @@ pub(super) fn prepare(package: &str, version: &str, destination: &Path) -> Resul
         "name": package, "version": version, "base_sha": base,
         "patch": format!("{name}.patch"), "sha256": pin(&patch),
         "evidence": format!("{name}.json"), "evidence_sha256": pin(&evidence),
-        "draft_body": "draft.md", "status": status, "missing_runtime_profiles": missing
+        "draft_body": "draft.md", "status": status, "missing_runtime_profiles": missing,
+        "missing_source_license_reviews": missing_sources
     }]))?;
 
     fs::create_dir(&destination)?;
@@ -365,4 +417,29 @@ fn json_line(value: &Value) -> Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec(value)?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_budget_accepts_the_boundaries_and_reports_the_offending_path_and_sizes() {
+        let total = checked_file_total("Catalog.lock", MAX_BOT_FILE_BYTES, 0).unwrap();
+        let rest = MAX_BOT_FILES_BYTES - total;
+        assert_eq!(
+            checked_file_total("Syrox.lock", rest, total).unwrap(),
+            MAX_BOT_FILES_BYTES
+        );
+        let file = checked_file_total("Catalog.lock", MAX_BOT_FILE_BYTES + 1, 0).unwrap_err();
+        assert_eq!(
+            file.to_string(),
+            "Catalog.lock is 4194305 bytes (per-file limit: 4194304 bytes)"
+        );
+        let all = checked_file_total("Syrox.lock", rest + 1, total).unwrap_err();
+        assert_eq!(
+            all.to_string(),
+            "adding Syrox.lock (2097153 bytes) brings the prepared files to 6291457 bytes (combined limit: 6291456 bytes)"
+        );
+    }
 }

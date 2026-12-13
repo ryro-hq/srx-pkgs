@@ -23,20 +23,24 @@ pub(super) fn dependency_scopes() -> Result {
     dependencies::scopes()
 }
 
-pub(super) fn check_dependency_profiles() -> Result {
-    let missing = missing_dependency_profiles(Path::new("."))?;
-    if !missing.is_empty() {
+pub(super) fn check_qualification_policies(root: &Path) -> Result {
+    let sources = missing_source_license_reviews(root, None)?;
+    let runtime = missing_dependency_profiles(root, None)?;
+    if !sources.is_empty() || !runtime.is_empty() {
         return Err(format!(
-            "missing reviewed runtime dependency profiles: {}",
-            json!(missing)
+            "qualification policy review required: {}",
+            json!({"missing_source_license_reviews": sources, "missing_runtime_profiles": runtime})
         )
         .into());
     }
     Ok(())
 }
 
-pub(super) fn missing_dependency_profiles(root: &Path) -> Result<Vec<Value>> {
-    dependencies::missing_profiles(root)
+pub(super) fn missing_dependency_profiles(
+    root: &Path,
+    candidate: Option<(&str, &str)>,
+) -> Result<Vec<Value>> {
+    dependencies::missing_profiles(root, candidate)
 }
 
 pub(super) fn vex_status(required: bool) -> Result {
@@ -200,9 +204,7 @@ fn inventory(
         }
         qualified.push(report.clone());
         let pin = reviewed_component(&policy, &name, &version)?;
-        if pin["sha256"] != locked["package"]["source_sha256"]
-            || pin["url"] != locked["package"]["source_url"]
-        {
+        if !matches_source(pin, &locked["package"]) {
             return Err("license policy differs from qualified source".into());
         }
         assessed_products.extend(vex::Product::from_component(&name, &version));
@@ -230,26 +232,11 @@ fn inventory(
         )?;
         let mut roles = Vec::new();
         for (role, (component, output)) in declarations.runtime {
-            let (name, version) = component
-                .split_once('@')
-                .ok_or("missing component version")?;
-            let pin = reviewed_component(&policy, name, version)?;
-            let source = text(pin, "recipe_source")?;
-            if !source.starts_with("recipes/packages/")
-                || !vex::safe_path(&source)
-                || locked["inputs"][&source] != digest(Path::new(&source))?
-            {
-                return Err(
-                    "runtime source recipe is not bound to the qualified combination".into(),
-                );
-            }
-            let recipe = fs::read_to_string(&source)?;
-            if !recipe.contains(&format!("\"{}\"", text(pin, "sha256")?))
-                || !recipe.contains(&format!("\"{}\"", text(pin, "url")?))
-            {
-                return Err("runtime recipe differs from reviewed license source".into());
-            }
-            assessed_products.extend(vex::Product::from_component(name, version));
+            let pin = reviewed_runtime_source(Path::new("."), locked, &policy, &component)?;
+            assessed_products.extend(vex::Product::from_component(
+                &text(pin, "name")?,
+                &text(pin, "version")?,
+            ));
             let spdx = match spdx_ids.get(&component) {
                 Some(id) => id.clone(),
                 None => {
@@ -342,6 +329,147 @@ fn reviewed_component<'a>(policy: &'a Value, name: &str, version: &str) -> Resul
         return Err(format!("{name}@{version} has conflicting source/license policy").into());
     }
     Ok(pin)
+}
+
+fn matches_source(policy: &Value, package: &Value) -> bool {
+    policy["sha256"] == package["source_sha256"] && policy["url"] == package["source_url"]
+}
+
+pub(super) fn missing_source_license_reviews(
+    root: &Path,
+    candidate: Option<(&str, &str)>,
+) -> Result<Vec<Value>> {
+    let lock = read(&root.join("Catalog.lock"))?;
+    let policy = read(&root.join("security/package-licenses.json"))?;
+    if policy["schema"] != 1 || !policy["packages"].is_array() {
+        return Err("unsupported source/license policy".into());
+    }
+    let dependency_policy = read(&root.join("security/runtime-dependencies.json"))?;
+    let mut sources = BTreeMap::new();
+    let mut missing = Vec::new();
+    for locked in lock["versions"]
+        .as_array()
+        .ok_or("missing locked versions")?
+    {
+        let package = &locked["package"];
+        let name = text(package, "name")?;
+        let version = text(package, "version")?;
+        if candidate.is_some_and(|pair| pair != (name.as_str(), version.as_str())) {
+            continue;
+        }
+        let url = text(package, "source_url")?;
+        let sha256 = text(package, "source_sha256")?;
+        if !safe_source_url(&url) || !hex_pin(&sha256) {
+            return Err(format!("{name}@{version} has an invalid locked source pin").into());
+        }
+        let source_pin = (&package["source_url"], &package["source_sha256"]);
+        match sources.insert((name.clone(), version.clone()), source_pin) {
+            Some(previous) if previous != source_pin => {
+                return Err(format!("{name}@{version} has inconsistent locked source pins").into());
+            }
+            Some(_) => {}
+            None => {
+                if let Err(error) = reviewed_locked_source(&policy, &name, &version, package) {
+                    missing.push(json!({
+                        "package": name, "version": version, "source_url": url, "source_sha256": sha256,
+                        "reason": error.to_string()
+                    }));
+                }
+            }
+        }
+        let Some(profile) = dependencies::declaration(&dependency_policy, locked)? else {
+            continue;
+        };
+        for component in dependencies::declared_components(profile)? {
+            if let Err(error) = reviewed_runtime_source(root, locked, &policy, component) {
+                let (component, component_version) = dependencies::component_identity(component)?;
+                missing.push(json!({
+                    "package": component, "version": component_version, "reason": error.to_string(),
+                    "required_by": {
+                        "package": name, "version": version,
+                        "variant": package["variant"], "target": package["system"]
+                    }
+                }));
+            }
+        }
+    }
+    Ok(missing)
+}
+
+fn reviewed_locked_source(policy: &Value, name: &str, version: &str, package: &Value) -> Result {
+    let pin = reviewed_component(policy, name, version)?;
+    if !matches_source(pin, package) {
+        return Err("reviewed source URL or digest differs from the lock".into());
+    }
+    reviewed_license_metadata(pin)?;
+    Ok(())
+}
+
+fn reviewed_runtime_source<'a>(
+    root: &Path,
+    locked: &Value,
+    policy: &'a Value,
+    component: &str,
+) -> Result<&'a Value> {
+    let (name, version) = dependencies::component_identity(component)?;
+    let pin = reviewed_component(policy, name, version)?;
+    reviewed_license_metadata(pin)?;
+    let source = text(pin, "recipe_source")?;
+    if !source.starts_with("recipes/packages/")
+        || !vex::safe_path(&source)
+        || locked["inputs"][&source] != digest(&root.join(&source))?
+    {
+        return Err("runtime source recipe is not bound to the qualified combination".into());
+    }
+    let recipe = fs::read_to_string(root.join(source))?;
+    let url = text(pin, "url")?;
+    let sha256 = text(pin, "sha256")?;
+    if !safe_source_url(&url)
+        || !hex_pin(&sha256)
+        || !recipe.contains(&format!("\"{sha256}\""))
+        || !recipe.contains(&format!("\"{url}\""))
+    {
+        return Err("runtime recipe differs from reviewed license source".into());
+    }
+    Ok(pin)
+}
+
+fn declared_license(license: &str) -> bool {
+    let license = license.trim();
+    !matches!(license, "" | "NOASSERTION" | "NONE")
+}
+
+fn reviewed_license_metadata(policy: &Value) -> Result<Vec<&str>> {
+    if !policy["license"].as_str().is_some_and(declared_license)
+        || policy["purl"]
+            .as_str()
+            .is_none_or(|purl| purl.trim().is_empty())
+    {
+        return Err("missing reviewed upstream license or purl".into());
+    }
+    if let Some(archive) = policy.get("license_archive")
+        && (!archive["url"].as_str().is_some_and(safe_source_url)
+            || !archive["sha256"].as_str().is_some_and(hex_pin)
+            || !archive["root"]
+                .as_str()
+                .is_some_and(safe_upstream_component))
+    {
+        return Err("invalid reviewed upstream license archive".into());
+    }
+    let files = policy["license_files"]
+        .as_array()
+        .filter(|files| !files.is_empty() && files.len() <= 64)
+        .ok_or("missing upstream license files")?;
+    files
+        .iter()
+        .map(|file| {
+            let file = file.as_str().ok_or("invalid upstream license file")?;
+            if file.contains('/') || !vex::safe_path(file) {
+                return Err("unsafe license file path".into());
+            }
+            Ok(file)
+        })
+        .collect()
 }
 
 fn component_source(
@@ -501,22 +629,27 @@ fn hex_pin(text: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
+fn safe_upstream_component(part: &str) -> bool {
+    !part.is_empty()
+        && part.len() <= 128
+        && part.as_bytes()[0].is_ascii_alphanumeric()
+        && part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+}
+fn safe_source_url(url: &str) -> bool {
+    url.starts_with("https://") && !url.contains(['\n', '\r', '\0'])
+}
+
 fn upstream(input: &Path, directory: &Path, policy: &Value) -> Result<Value> {
     let name = text(policy, "name")?;
     let version = text(policy, "version")?;
     let url = text(policy, "url")?;
     let pin = text(policy, "sha256")?;
+    let license_files = reviewed_license_metadata(policy)?;
     let sources = directory.join("sources");
     fs::create_dir_all(&sources)?;
-    let safe_component = |part: &str| {
-        !part.is_empty()
-            && part.len() <= 128
-            && part.as_bytes()[0].is_ascii_alphanumeric()
-            && part
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
-    };
-    if !safe_component(&name) || !safe_component(&version) {
+    if !safe_upstream_component(&name) || !safe_upstream_component(&version) {
         return Err("unsafe upstream filename".into());
     }
     let archive = sources.join(format!("{name}-{version}.tar"));
@@ -535,20 +668,12 @@ fn upstream(input: &Path, directory: &Path, policy: &Value) -> Result<Value> {
     } else {
         (archive, format!("{name}-{version}"))
     };
-    if !safe_component(&legal_root) {
+    if !safe_upstream_component(&legal_root) {
         return Err("unsafe license archive directory".into());
     }
     let legal = directory.join("licenses").join(format!("{name}-{version}"));
     fs::create_dir_all(&legal)?;
-    for file in policy["license_files"]
-        .as_array()
-        .filter(|files| !files.is_empty() && files.len() <= 64)
-        .ok_or("missing upstream license files")?
-    {
-        let file = file.as_str().ok_or("invalid upstream license file")?;
-        if file.contains('/') || !vex::safe_path(file) {
-            return Err("unsafe license file path".into());
-        }
+    for file in license_files {
         let path = format!("{legal_root}/{file}");
         let mut child = Command::new("tar")
             .arg("-xOf")
@@ -619,7 +744,7 @@ fn upstream(input: &Path, directory: &Path, policy: &Value) -> Result<Value> {
 }
 
 fn obtain_source(input: &Path, url: &str, pin: &str, archive: &Path) -> Result {
-    if !url.starts_with("https://") || url.contains(['\n', '\r', '\0']) {
+    if !safe_source_url(url) {
         return Err("unsafe upstream source URL".into());
     }
     if !hex_pin(pin) {
@@ -682,9 +807,9 @@ fn validate_sbom(document: &Value) -> Result {
     {
         if package["name"].as_str().is_none()
             || package["versionInfo"].as_str().is_none()
-            || package["licenseDeclared"].as_str().is_none_or(|license| {
-                license.is_empty() || license == "NOASSERTION" || license == "NONE"
-            })
+            || !package["licenseDeclared"]
+                .as_str()
+                .is_some_and(declared_license)
             || !package["externalRefs"].as_array().is_some_and(|refs| {
                 refs.iter().any(|reference| {
                     reference["referenceType"] == "purl"

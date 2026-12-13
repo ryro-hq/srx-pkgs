@@ -88,7 +88,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           fi
       - uses: ./.github/actions/core
-      - name: Verify every lock and retained identity
+      - name: Verify locks, retained identities and qualification policy
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
@@ -309,6 +309,8 @@ jobs:
     needs: [changes, core, check, environment, qualify, manifests, security, workflow-policy]
     if: always()
     runs-on: ubuntu-24.04
+    outputs:
+      publisher_sha256: ${{ steps.publisher.outputs.sha256 }}
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}
@@ -353,6 +355,18 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
+      - name: Record the catalog publisher digest
+        id: publisher
+        if: needs.changes.outputs.heavy == 'true'
+        run: |
+          digest=$(sha256sum target/debug/xtask)
+          echo "sha256=${digest%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: needs.changes.outputs.heavy == 'true'
+        with:
+          name: catalog-publisher
+          path: target/debug/xtask
+          if-no-files-found: error
 
   success:
     if: always()
@@ -383,6 +397,18 @@ jobs:
         with:
           name: release
           path: .release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: catalog-publisher
+          path: ${{ runner.temp }}/catalog-publisher
+      - name: Verify the publisher from the read-only job
+        env:
+          PUBLISHER_SHA256: ${{ needs.verify.outputs.publisher_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/catalog-publisher"
+          [[ "$PUBLISHER_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  xtask\n' "$PUBLISHER_SHA256" | sha256sum --strict --check -
+          chmod 700 xtask
       - name: Verify release bytes and archive the complete payload
         run: |
           (
@@ -428,21 +454,5 @@ jobs:
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$tag" \
             --notes 'Native GNU/musl qualification in pinned Debian and Ubuntu userspaces on Linux 6.12.109. Canonical Debian bundles, separate userspace manifests, pinned upstream provenance and offline runtime checks.' \
             "${assets[@]}"
-          draft_url=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json apiUrl,isDraft --jq \
-            'select(.isDraft == true) | .apiUrl')
-          draft=${draft_url#"https://api.github.com/repos/$GITHUB_REPOSITORY/releases/"}
-          [[ "$draft" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/$draft" > "$RUNNER_TEMP/catalog-draft.json"
-          jq -e --arg target "$GITHUB_SHA" --arg tag "$tag" --argjson count "${#assets[@]}" \
-            '.draft and .target_commitish == $target and .tag_name == $tag and (.assets | length == $count)' \
-            "$RUNNER_TEMP/catalog-draft.json"
-          for asset in "${assets[@]}"; do
-            hash=$(sha256sum "$asset" | cut -d' ' -f1)
-            jq -e --arg name "${asset##*/}" --arg digest "sha256:$hash" \
-              '[.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1' \
-              "$RUNNER_TEMP/catalog-draft.json"
-          done
-      - name: Publish the checked draft and verify the immutable result
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: cargo xtask release publish-draft "$GITHUB_SHA"
+          draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          "$RUNNER_TEMP/catalog-publisher/xtask" release publish-draft "$GITHUB_SHA" "$draft" "${assets[@]}"

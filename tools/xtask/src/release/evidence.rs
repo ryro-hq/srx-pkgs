@@ -198,10 +198,14 @@ fn compare(fresh: &Path, retained: &Path, assessments: &[super::vex::Assessment]
 }
 
 fn findings(report: &Value, key: &str) -> Result<Vec<String>> {
-    // The scanner may order findings differently, but must never lose or add any.
-    let mut values = report[key]
-        .as_array()
-        .ok_or("missing scanner finding inventory")?
+    let field = report.get(key);
+    // Grype omits ignoredMatches when empty. The matches array is always required.
+    if key == "ignoredMatches" && field.is_none() {
+        return Ok(Vec::new());
+    }
+    let mut values = field
+        .and_then(Value::as_array)
+        .ok_or("missing or malformed scanner finding inventory")?
         .iter()
         .map(|finding| Ok(serde_json::to_string(finding)?))
         .collect::<Result<Vec<_>>>()?;
@@ -239,9 +243,35 @@ mod tests {
     }
 
     #[test]
-    fn check_rejects_a_rewritten_inventory_even_with_recomputed_checksums() {
+    fn finding_inventory_refuses_missing_required_or_malformed_arrays() {
+        assert!(findings(&json!({}), "matches").is_err());
+        for key in ["matches", "ignoredMatches"] {
+            for malformed in [Value::Null, json!({}), json!("[]")] {
+                let mut report = json!({});
+                report[key] = malformed;
+                assert!(findings(&report, key).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn check_accepts_grype_without_ignored_matches_and_rejects_rewritten_evidence() {
         let fresh = tempfile::tempdir().unwrap();
         let retained = tempfile::tempdir().unwrap();
+        // Follow Grype v0.121.0's TestEmptyJsonPresenter.golden shape, adding the
+        // version and database status that the pinned scanner reports at runtime.
+        let report = json!({
+            "matches": [],
+            "source": {"type": "unknown", "target": "unknown"},
+            "distro": {"name": "centos", "version": "8.0", "idLike": ["rhel"]},
+            "descriptor": {
+                "name": "grype", "version": "0.121.0", "timestamp": "",
+                "db": {"status": {
+                    "valid": true, "built": "2026-11-26T00:00:00Z", "schemaVersion": "v6",
+                    "from": format!("https://grype.anchore.io/databases/v6/db.tar.zst?checksum=sha256%3A{}", "a".repeat(64))
+                }}
+            }
+        });
         for dir in [fresh.path(), retained.path()] {
             encode(
                 &dir.join("evidence.json"),
@@ -253,15 +283,28 @@ mod tests {
                 &json!({"creationInfo":{"created":"fixture"},"packages":["exact"]}),
             )
             .unwrap();
-            encode(&dir.join("grype.json"), &json!({"matches":[],"ignoredMatches":[],"descriptor":{"version":"0.121.0","db":{"status":{
-                "valid":true,"built":"2026-11-26T00:00:00Z","schemaVersion":"v6",
-                "from":format!("https://grype.anchore.io/databases/v6/db.tar.zst?checksum=sha256%3A{}", "a".repeat(64))
-            }}}})).unwrap();
+            encode(&dir.join("grype.json"), &report).unwrap();
             fs::write(dir.join("LICENSE"), "reviewed text").unwrap();
         }
         super::super::checksums(retained.path()).unwrap();
         verify_checksums(retained.path()).unwrap();
         compare(fresh.path(), retained.path(), &[]).unwrap();
+        let retained_report = retained.path().join("grype.json");
+        let mut changed = report.clone();
+        changed["ignoredMatches"] = json!([]);
+        encode(&retained_report, &changed).unwrap();
+        compare(fresh.path(), retained.path(), &[]).unwrap();
+
+        changed["matches"] = json!([{"vulnerability": {"id": "CVE-2026-1", "severity": "Low"}}]);
+        encode(&retained_report, &changed).unwrap();
+        assert_eq!(
+            compare(fresh.path(), retained.path(), &[])
+                .unwrap_err()
+                .to_string(),
+            "retained scanner findings differ from a current scan; regenerate the evidence"
+        );
+
+        encode(&retained_report, &report).unwrap();
         fs::write(retained.path().join("LICENSE"), "replacement text").unwrap();
         super::super::checksums(retained.path()).unwrap();
         verify_checksums(retained.path()).unwrap();
