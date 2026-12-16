@@ -3,7 +3,7 @@
   "expires": "2027-01-13",
   "document": "security/vex/glibc-2.44.openvex.json",
   "document_sha256": "a490579f2a86ae532aa68e7ffb00e3c01ab72d7b2f3776f903d86f30daef4264",
-  "recipe_sha256": "40e2ff2a455165c431af359afedbb9eeca93e3f9fcae10e89a874c4c2bd82634",
+  "recipe_sha256": "7151f9e3b602cf27faf289041cf4987b3ff283ab7aaa5c4a43ec038884da86e0",
   "source_sha256": "37f600f2bef3c5e8300147059568b2a2e40a7ad6ccc65ce942556d49429cc667",
   "purl": "pkg:generic/glibc@2.44?patches=e08a898067238ef4a73c77eaeabccc190e829cec0899502b324af5a16368ff00",
   "patches": [

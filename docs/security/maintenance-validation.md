@@ -82,7 +82,7 @@ passed native qualification and release verification with the previous core
 pin, including nginx 1.30.8 on both ABIs and in both guests. It did not publish
 a release.
 
-The catalog now pins `1d111b881734965fd59e80c23e969e15e35bb91c` from
+The catalog first pinned `1d111b881734965fd59e80c23e969e15e35bb91c` from
 [core PR #62](https://github.com/ryro-hq/srx/pull/62). Both locks were regenerated,
 and `srx catalog preserve` passed against `main` and the previous PR #11 lock.
 Across all eight current combinations, only the core, embedded standard
@@ -94,6 +94,22 @@ recipe files, guest definitions, VEX statements and expiry dates are unchanged.
 and 18 xtask tests. The native matrix and release gate must run again for the
 new identities; qualification from the previous pin does not transfer across
 the [format reset](releases.md).
+
+### Merge queue environment
+
+Both merge queue guests failed while fetching util-linux 2.42: the mirror in
+the pinned core's guest definition returned HTTP 404 before VM preparation.
+The catalog now pins `dc238c9e888a139e5a32055fc1862053fe898afd`, the integrated
+[core fix](https://github.com/ryro-hq/srx/pull/73). The kernel.org CDN archive
+matches the original SHA-256; the guest still verifies it before compiling
+`setpriv` with Landlock support.
+
+The regenerated `Catalog.lock` keeps all previous identities; the eight
+current rows differ only in the core input pin and their resulting identities.
+`Syrox.lock` is unchanged. The three VEX recipe digests are candidates for
+review against the new core and guest; the package sources, patches, findings
+and expiration dates did not change. Validate the new rows in both guests and
+review VEX applicability before merging.
 
 ## Dispatch-only preparation and publication review
 

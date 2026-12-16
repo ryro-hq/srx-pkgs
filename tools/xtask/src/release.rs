@@ -14,7 +14,7 @@ mod dependencies;
 mod evidence;
 mod published;
 mod vex;
-pub(super) use vex::nginx_patch_module;
+pub(super) use vex::{nginx_patch_module, scope as vex_scope};
 
 pub(super) use evidence::execute as package_evidence;
 pub(super) use published::{publish_draft, verify as verify_published};
@@ -45,11 +45,6 @@ pub(super) fn missing_dependency_profiles(
 
 pub(super) fn vex_status(required: bool) -> Result {
     vex::status(required)
-}
-
-pub(super) fn vex_scope() -> Result {
-    println!("{}", vex::recipe_scope(Path::new("."))?);
-    Ok(())
 }
 
 pub(super) fn renew_vex(id: &str, date: &str, evidence: &str) -> Result {

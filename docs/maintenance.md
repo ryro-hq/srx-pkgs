@@ -159,9 +159,10 @@ against `deny.toml`. `cargo xtask security vex-status` reports scoped VEX expiry
 the expiry date itself is no longer valid.
 
 1. Recheck the exact finding, versions, sources, patches, recipe scope and
-   qualification, and document new review evidence. For a changed glibc scope,
-   `cargo xtask security vex-scope` prints the new digest; do not copy it into
-   policy without re-assessing the changed context.
+   qualification, and document new review evidence.
+   `cargo xtask security vex-scope nginx@1.30.5` prints the proposed recipe
+   digest without changing policy. Use the exact product version, and
+   re-assess the changed context before accepting a new digest.
 2. For an unchanged scope, preview a renewal (future date within 90 days):
 
    ```sh

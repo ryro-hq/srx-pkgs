@@ -179,7 +179,7 @@ const GLIBC_INPUTS: &[&str] = &[
     "recipes/support.srx",
 ];
 
-pub(super) fn recipe_scope(root: &Path) -> Result<String> {
+fn recipe_scope(root: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"srx-glibc-vex-recipe-v1\n");
     for path in GLIBC_INPUTS {
@@ -430,11 +430,21 @@ pub(super) fn status(required: bool) -> Result {
     Ok(())
 }
 
-pub(super) fn renew(id: &str, date: &str, evidence: &str) -> Result {
-    let product = id
-        .split_once('@')
+fn exact_product(id: &str) -> Result<Product> {
+    id.split_once('@')
         .and_then(|(name, version)| Product::from_component(name, version))
-        .ok_or("renewal requires the exact VEX package identity, e.g. glibc@2.44")?;
+        .ok_or_else(|| "use an exact VEX package identity, e.g. glibc@2.44".into())
+}
+
+pub(crate) fn scope(id: &str) -> Result {
+    let product = exact_product(id)?;
+    let policy = read(&product.policy())?;
+    println!("{}", product.scope(&policy["patches"])?);
+    Ok(())
+}
+
+pub(super) fn renew(id: &str, date: &str, evidence: &str) -> Result {
+    let product = exact_product(id)?;
     let (mut policy, assessment) = review(product)?;
     crate::policy::renewal_fields(&policy["expires"], date, evidence, &crate::policy::today()?)?;
     eprintln!(
@@ -536,6 +546,15 @@ mod tests {
         let policy = json!({"schema":2,"expires":"2026-11-20","recipe_sha256":"recipe","source_sha256":"source","purl":"pkg:generic/glibc@2.44?patches=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","assessments":[{"id":"CVE-2026-19499","status":"fixed","evidence":["https://sourceware.org/official"]}]});
         let document = json!({"@context":"https://openvex.dev/ns/v0.2.0","@id":"https://github.com/ryro-hq/srx-pkgs/vex/fixture","author":"fixture","version":1,"statements":[{"vulnerability":{"name":"CVE-2026-19499"},"products":[{"@id":"pkg:generic/glibc@2.44?patches=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],"status":"fixed","status_notes":"The exact source has the upstream fix applied and regression checked before qualification."}]});
         (policy, document)
+    }
+    #[test]
+    fn scope_selector_requires_an_exact_supported_product() {
+        assert_eq!(exact_product("glibc@2.44").unwrap(), Product::Glibc);
+        assert_eq!(exact_product("nginx@1.30.5").unwrap(), Product::Nginx1305);
+        assert_eq!(exact_product("nginx@1.30.6").unwrap(), Product::Nginx1306);
+        for id in ["nginx", "nginx@*", "nginx@1.30.8", "glibc@2.44@*"] {
+            assert!(exact_product(id).is_err(), "{id}");
+        }
     }
     #[test]
     fn scope_changes_expiry_and_extra_statements_fail_closed() {

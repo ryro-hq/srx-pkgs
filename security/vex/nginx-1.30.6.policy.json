@@ -3,7 +3,7 @@
   "expires": "2027-01-13",
   "document": "security/vex/nginx-1.30.6.openvex.json",
   "document_sha256": "d22f5fba27a9c74ed2f08586cf9012cf4cdd9f42e6600b54faa7b13a1d209ff6",
-  "recipe_sha256": "aaf29a08796f390ca37043910403c8ab0caeb00603d0e02da86f03f108fd954b",
+  "recipe_sha256": "56c161d1b5b5fcd251e5ade64cc6b0b4fc26925cb2a16e1205527599c629e01f",
   "source_sha256": "3cf46f5ed7504d460125866b7bea99fb357f31d887e2e63b35503310e9b8b6c8",
   "purl": "pkg:generic/nginx@1.30.6?patches=38abeab33cedb28657ff72133ace37c25c72fae0cc4e3b75d11a44f495505c64",
   "patches": [
