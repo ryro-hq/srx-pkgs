@@ -127,6 +127,7 @@ jobs:
           path: .environment
           key: catalog-vm-${{ matrix.host }}-linux-6.12.109-${{ hashFiles('.syrox-core', '.github/qualification-hosts.json', '.github/catalog-guest.Containerfile', 'tools/xtask/src/qualification.rs', '.core/tests/vm/*.Containerfile', '.core/crates/syrox/tests/vm_support/prepare.rs') }}
       - name: Build the isolated Linux environment
+        id: prepare-environment
         if: steps.vm-cache.outputs.cache-hit != 'true'
         working-directory: .core
         env:
@@ -158,6 +159,15 @@ jobs:
       - name: Release the bounded image builder
         if: always() && steps.vm-cache.outputs.cache-hit != 'true'
         run: docker buildx rm --force catalog-environment
+      - name: Preserve failed firmware preparation logs
+        if: failure() && steps.prepare-environment.conclusion == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: firmware-logs-${{ matrix.host }}-${{ github.run_attempt }}
+          path: .core/target/firmware-evidence/*/*.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Check restored environment integrity
         run: |
           cd .environment
