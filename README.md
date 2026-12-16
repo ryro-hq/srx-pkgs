@@ -43,6 +43,7 @@ cargo xtask check
 ```
 
 See [authoring](docs/recipes.md), [testing](docs/testing.md),
+[package maintenance and review](docs/maintenance.md),
 [contributing](CONTRIBUTING.md), and [security policy](SECURITY.md).
 
 ## Repository structure
@@ -99,14 +100,16 @@ provision hosts or include RKE2.
 
 ## Qualification and publication
 
-The mandatory application matrix contains Hello 2.12.1 and nginx 1.30.5/1.30.6 for
-GNU and musl. Both pinned Debian and Ubuntu userspaces run on the pinned Linux
-6.12.109 microVM kernel; this does not qualify distribution kernels or all Linux
-hosts. Debian produces canonical bundles and Ubuntu contributes independent reports.
+The mandatory application matrix contains Hello 2.12.1 and nginx
+1.30.5/1.30.6/1.30.8 for GNU and musl. Both pinned Debian and Ubuntu userspaces
+run on the pinned Linux 6.12.109 microVM kernel; this does not qualify
+distribution kernels or all Linux hosts. Debian produces canonical bundles
+and Ubuntu contributes independent reports.
 
 Catalog releases are immutable `catalog-<commit>` snapshots of qualified source and
 artifact identities. They do not version the core and do not imply that every
 experimental package is qualified. Documentation-only changes skip VM publication.
 Each release must retain source/signature evidence, host-bound reports, license
 information, SBOMs, vulnerability results and byte-bound attestations. See
-[controls and rollout evidence](docs/security/controls.md).
+[controls and rollout evidence](docs/security/controls.md) and
+[release compatibility](docs/security/releases.md).

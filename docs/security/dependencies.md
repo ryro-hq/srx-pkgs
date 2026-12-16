@@ -25,12 +25,9 @@ The [glibc assessment](glibc.md) records the upstream security backport and exac
 expiring OpenVEX scope. Audits reject changed source/patch/catalog bindings, and
 release preflight rejects scanner suppressions outside that scope.
 
-The catalog updater is prepared and disabled by maintainer choice. Activation later
-requires an App installed only in this repository with Contents and Pull requests
-write permissions, `CATALOG_UPDATER_APP_ID`, the private-key secret
-`CATALOG_UPDATER_APP_PRIVATE_KEY`, and `CATALOG_UPDATER_ENABLED=true`. Do not use a PAT
-or share the runtime ryro-bot credentials. Preparation runs without write credentials;
-the writer applies only allowed patch paths and never executes prepared code.
+`ryro-bot` owns discovery and draft proposals. The catalog prepares updates only
+on an exact dispatch and without write credentials. Do not add PATs or share bot
+credentials with the preparation workflow.
 Every new upstream version also needs a maintainer-reviewed exact source/license
 entry in `security/package-licenses.json`; automation cannot approve that review.
 
