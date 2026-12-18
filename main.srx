@@ -31,10 +31,15 @@ pub use catalog::lib::platform::{
     PlatformSelection,
     Platform
 };
+#[description("Exact nginx release and target to select.")]
 pub type NginxSelection = catalog::packages::nginx::Selection;
+#[description("Exact GNU Hello release and target to select.")]
 pub type HelloSelection = catalog::packages::hello::Selection;
+#[description("Exact glibc release and target to select.")]
 pub type GlibcSelection = catalog::packages::glibc::Selection;
+#[description("Exact Git release and target to select.")]
 pub type GitSelection = catalog::packages::git::Selection;
+#[description("Exact zlib release and target to select.")]
 pub type ZlibSelection = catalog::packages::zlib::Selection;
 // K3s configuration and package preparation; privileged activation is separate.
 pub use catalog::packages::k3s::k3s;
@@ -46,4 +51,5 @@ pub use catalog::packages::k3s::contracts::default::{
     TokenFile
 };
 pub use catalog::packages::k3s::integration::k3s_service;
+#[description("Exact K3s release to select.")]
 pub type K3sSelection = catalog::packages::k3s::Selection;

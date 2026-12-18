@@ -1,7 +1,10 @@
 // Official static Linux amd64 binary, verified against sha256sum-amd64.txt.
+#[description("Exact K3s release to select.")]
 pub struct Selection {
+    #[description("Exact upstream version to select.")]
     version: PackagePinText;
 }
+#[description("K3s Kubernetes distribution, official static amd64 binary.")]
 pub fn k3s(const selection: Selection) -> PackageRef<contracts::default::Settings> {
     match selection.version {
         "1.37.1+k3s1" => reference()

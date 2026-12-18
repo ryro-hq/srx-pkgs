@@ -1,10 +1,16 @@
 // Platform spelling is normalized here; persisted identities keep full target tags.
+#[description("Requested target: a system or full target tag, plus an optional libc.")]
 pub struct PlatformSelection {
+    #[description("System such as linux-x86_64, or a full tag such as linux-x86_64-musl.")]
     system: PackagePinText;
+    #[description("C library, gnu or musl; empty selects gnu or the one in the tag.")]
     libc: PackagePinText = "";
 }
+#[description("Normalized target with an explicit system and C library.")]
 pub struct Platform {
+    #[description("Operating system and architecture, such as linux-x86_64.")]
     system: PackagePinText;
+    #[description("C library of the target: gnu or musl.")]
     libc: PackagePinText;
 }
 fn normalize_libc(const libc: PackagePinText) -> PackagePinText {

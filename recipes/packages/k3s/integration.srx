@@ -1,5 +1,6 @@
 // Preparation only: no processes are registered for automatic activation.
 // The administrator supplies a protected token file separately on each node.
+#[description("Prepares k3s.yaml with server and agent commands; starts no process.")]
 pub fn k3s_service(tool: std::RecipeRef<std::Recipe>, configuration: std::ConfigText) -> std::Service {
     std::Service {
         id = "k3s";

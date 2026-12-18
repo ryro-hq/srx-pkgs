@@ -1,4 +1,5 @@
 // Configuration stays private to this service; nginx runs in the foreground.
+#[description("Runs nginx in the foreground with a private nginx.conf.")]
 pub fn nginx_service(tool: RecipeRef<Recipe>, configuration: ConfigText) -> Service {
     Service {
         id = "nginx";
@@ -24,6 +25,7 @@ pub fn nginx_service(tool: RecipeRef<Recipe>, configuration: ConfigText) -> Serv
 }
 // The package's nominal configuration type is inferred before rendering.
 // The prepared closure executes its native validator before generation freeze.
+#[description("Runs nginx after validating its configuration with nginx -t.")]
 pub fn nginx_validated(tool: RecipeRef<Recipe>, configuration: ConfigText) -> Service {
     Service {
         id = "nginx";
@@ -54,6 +56,7 @@ pub fn nginx_validated(tool: RecipeRef<Recipe>, configuration: ConfigText) -> Se
             }];
     }
 }
+#[description("Builds a validated nginx service from a package and its settings.")]
 pub fn nginx_settings<C>(package: PackageRef<C>, settings: C) -> Service {
     nginx_validated(package_recipe(package), package_config(package, settings))
 }

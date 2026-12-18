@@ -1,9 +1,14 @@
 // Managed construction requires the explicit providers documented in README.
+#[description("Exact Git release and target to select.")]
 pub struct Selection {
+    #[description("Exact upstream version to select.")]
     version: PackagePinText;
+    #[description("Target system or full target tag; empty selects the default.")]
     system: PackagePinText = "";
+    #[description("C library, gnu or musl; empty selects the default.")]
     libc: PackagePinText = "";
 }
+#[description("Git, minimal build with explicit libc, zlib and runtime tools.")]
 pub fn git(
     const selection: Selection,
     seed: lib::toolchain::Toolchain,
