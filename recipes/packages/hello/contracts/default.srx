@@ -1,4 +1,6 @@
+#[description("GNU Hello takes no configuration.")]
 pub struct Settings {}
+#[description("Renders an empty configuration.")]
 pub fn render(settings: Settings) -> ConfigText {
     ""
 }

@@ -1,21 +1,38 @@
 // K3s v1.37.1+k3s1: shared YAML options for servers and agents.
+#[description("Name a node registers with in the cluster.")]
 pub value NodeName(str);
+#[description("IP address a node advertises.")]
 pub value NodeIp(str);
+#[description("URL or host name of a K3s server.")]
 pub value ServerUrl(str);
+#[description("Path of the file that holds the cluster join token.")]
 pub value TokenFile(str);
+#[description("Short plain-text name, such as a node label or a component.")]
 pub value Label(str);
+#[description("Directory where K3s keeps its state.")]
 pub value DataDirectory(str);
+#[description("K3s options shared by servers and agents, rendered as YAML.")]
 pub struct Settings {
+    #[description("Name this node registers with.")]
     #[key("node-name")] nodeName: NodeName;
+    #[description("IP address this node advertises.")]
     #[key("node-ip")] nodeIp: NodeIp;
+    #[description("Server URL to join; omit on the initial server.")]
     server: std::Option<ServerUrl> = std::Option::None;
+    #[description("File with the join token, supplied separately on each node.")]
     #[key("token-file")] tokenFile: std::Option<TokenFile> = std::Option::None;
+    #[description("Initializes a new cluster with embedded etcd when true.")]
     #[key("cluster-init")] clusterInit: std::Option<std::Bool> = std::Option::None;
+    #[description("Directory for K3s state.")]
     #[key("data-dir")] dataDir: DataDirectory = "/var/lib/rancher/k3s";
+    #[description("Labels applied to the node at registration, as key=value.")]
     #[key("node-label")] nodeLabel: [Label] = [];
+    #[description("Extra host names or IPs added to the server TLS certificate.")]
     #[key("tls-san")] tlsSan: std::Option<[ServerUrl]> = std::Option::None;
+    #[description("Packaged components not to deploy, such as traefik.")]
     disable: std::Option<[Label]> = std::Option::None;
 }
+#[description("Renders the settings as K3s YAML configuration.")]
 pub fn render(settings: Settings) -> std::ConfigText {
     std::yaml::encode(settings)
 }

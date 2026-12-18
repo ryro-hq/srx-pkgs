@@ -1,9 +1,14 @@
 // Managed construction requires the explicit providers documented in README.
+#[description("Exact zlib release and target to select.")]
 pub struct Selection {
+    #[description("Exact upstream version to select.")]
     version: PackagePinText;
+    #[description("Target system or full target tag; empty selects the default.")]
     system: PackagePinText = "";
+    #[description("C library, gnu or musl; empty selects the default.")]
     libc: PackagePinText = "";
 }
+#[description("zlib compression library built with a managed toolchain.")]
 pub fn zlib(const selection: Selection, seed: lib::toolchain::Toolchain, libc: RecipeRef<Recipe>) -> RecipeRef<Recipe> {
     let source = releases::source(selection.version);
     let system = lib::platform::gnu_x86_64({

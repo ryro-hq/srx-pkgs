@@ -1,4 +1,5 @@
 // The author supplies a managed recipe declaring the git command.
+#[description("Exposes git with a managed global gitconfig; starts no process.")]
 pub fn git_service(tool: RecipeRef<Recipe>, configuration: ConfigText) -> Service {
     Service {
         id = "git";

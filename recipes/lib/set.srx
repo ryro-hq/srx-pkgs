@@ -1,8 +1,12 @@
 // Public package selection is separate from recipe support data.
+#[description("Package factories bound to one target platform.")]
 pub struct PackageSet {
+    #[description("Platform the selected packages run on.")]
     platform: lib::platform::Platform;
+    #[description("Platform the builds run on; always linux-x86_64-gnu.")]
     buildPlatform: lib::platform::Platform;
 }
+#[description("Normalizes a target platform and returns its package set.")]
 pub fn forPlatform(const selection: lib::platform::PlatformSelection) -> PackageSet {
     let target = lib::platform::normalize(selection);
     let tools = lib::platform::normalize({
@@ -59,11 +63,13 @@ fn result_platform(const packages: PackageSet, const requested: lib::platform::P
         })
 }
 impl PackageSet {
+    #[description("K3s Kubernetes distribution; linux-x86_64-gnu only.")]
     fn k3s(const packages: Self, const selection: project::K3sSelection) -> PackageRef<project::Settings> {
         match lib::platform::tag(checked_platform(packages)) {
             "linux-x86_64-gnu" => project::k3s(selection)
         }
     }
+    #[description("nginx HTTP server and reverse proxy for this platform.")]
     fn nginx(const packages: Self, const selection: project::NginxSelection) -> _ {
         project::nginx({
                 version = selection.version;
@@ -77,6 +83,7 @@ impl PackageSet {
                     ));
             })
     }
+    #[description("GNU Hello for this platform.")]
     fn hello(const packages: Self, const selection: project::HelloSelection) -> _ {
         project::hello({
                 version = selection.version;
@@ -90,6 +97,7 @@ impl PackageSet {
                     ));
             })
     }
+    #[description("GNU C Library for this platform.")]
     fn glibc(const packages: Self, const selection: project::GlibcSelection) -> RecipeRef<Recipe> {
         project::glibc({
                 version = selection.version;
@@ -102,6 +110,7 @@ impl PackageSet {
                     ));
             })
     }
+    #[description("GNU C Library built with an explicit toolchain for this platform.")]
     fn managed_glibc(
         const packages: Self,
         const selection: project::GlibcSelection,
@@ -121,6 +130,7 @@ impl PackageSet {
             seed
         )
     }
+    #[description("zlib built with an explicit toolchain and libc for this platform.")]
     fn zlib(
         const packages: Self,
         const selection: project::ZlibSelection,
@@ -142,6 +152,7 @@ impl PackageSet {
             libc
         )
     }
+    #[description("Git built with an explicit toolchain, libc, zlib and runtime tools.")]
     fn git(
         const packages: Self,
         const selection: project::GitSelection,

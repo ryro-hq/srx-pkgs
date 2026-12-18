@@ -1,11 +1,18 @@
 // Explicitly shared by 1.30.5/1.30.6 minimal builds in both supported ABIs.
+#[description("TCP port number from 1 to 65535.")]
 pub value ListenPort(int) where 1 ..= 65535;
+#[description("URL of the upstream that nginx proxies to.")]
 pub value ProxyUrl(str);
+#[description("Configuration of the minimal nginx reverse proxy.")]
 pub struct Settings {
+    #[description("TCP port the server listens on.")]
     listen: ListenPort = 8080;
+    #[description("Upstream URL that receives every request.")]
     proxyPass: ProxyUrl = "http://127.0.0.1:3000";
+    #[description("Raw directives appended inside the server block.")]
     extraConfig: ConfigText = "";
 }
+#[description("Renders nginx.conf from the settings.")]
 pub fn render(settings: Settings) -> ConfigText {
     """daemon off;
 error_log stderr;

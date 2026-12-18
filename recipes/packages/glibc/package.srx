@@ -1,8 +1,13 @@
+#[description("Exact glibc release and target to select.")]
 pub struct Selection {
+    #[description("Exact upstream version to select.")]
     version: PackagePinText;
+    #[description("Target system or full target tag; empty selects the default.")]
     system: PackagePinText = "";
+    #[description("C library, gnu or musl; empty selects the default.")]
     libc: PackagePinText = "";
 }
+#[description("GNU C Library with runtime and development outputs.")]
 pub fn glibc(const selection: Selection) -> RecipeRef<Recipe> {
     let source = releases::source(selection.version);
     let system = lib::platform::gnu_x86_64({
@@ -16,6 +21,7 @@ pub fn glibc(const selection: Selection) -> RecipeRef<Recipe> {
             )
         })
 }
+#[description("GNU C Library built with an explicit authenticated toolchain.")]
 pub fn managed_glibc(const selection: Selection, seed: lib::toolchain::Toolchain) -> RecipeRef<Recipe> {
     let source = releases::source(selection.version);
     let system = lib::platform::gnu_x86_64({
@@ -30,6 +36,7 @@ pub fn managed_glibc(const selection: Selection, seed: lib::toolchain::Toolchain
         })
 }
 // One shared reference keeps the runtime libc identical across GNU consumers.
+#[description("Shared glibc 2.44 reference used by every GNU consumer.")]
 pub let runtime = glibc({
         version = "2.44";
     });
