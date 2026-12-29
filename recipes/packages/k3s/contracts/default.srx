@@ -1,21 +1,38 @@
 // K3s v1.37.1+k3s1: shared YAML options for servers and agents.
+/// Name a node registers with in the cluster.
 pub value NodeName(str);
+/// IP address a node advertises.
 pub value NodeIp(str);
+/// URL or host name of a K3s server.
 pub value ServerUrl(str);
+/// Path of the file that holds the cluster join token.
 pub value TokenFile(str);
+/// Short plain-text name, such as a node label or a component.
 pub value Label(str);
+/// Directory where K3s keeps its state.
 pub value DataDirectory(str);
+/// K3s options shared by servers and agents, rendered as YAML.
 pub struct Settings {
+    /// Name this node registers with.
     #[key("node-name")] nodeName: NodeName;
+    /// IP address this node advertises.
     #[key("node-ip")] nodeIp: NodeIp;
+    /// Server URL to join; omit on the initial server.
     server: std::Option<ServerUrl> = std::Option::None;
+    /// File with the join token, supplied separately on each node.
     #[key("token-file")] tokenFile: std::Option<TokenFile> = std::Option::None;
+    /// Initializes a new cluster with embedded etcd when true.
     #[key("cluster-init")] clusterInit: std::Option<std::Bool> = std::Option::None;
+    /// Directory for K3s state.
     #[key("data-dir")] dataDir: DataDirectory = "/var/lib/rancher/k3s";
+    /// Labels applied to the node at registration, as key=value.
     #[key("node-label")] nodeLabel: [Label] = [];
+    /// Extra host names or IPs added to the server TLS certificate.
     #[key("tls-san")] tlsSan: std::Option<[ServerUrl]> = std::Option::None;
+    /// Packaged components not to deploy, such as traefik.
     disable: std::Option<[Label]> = std::Option::None;
 }
+/// Renders the settings as K3s YAML configuration.
 pub fn render(settings: Settings) -> std::ConfigText {
     std::yaml::encode(settings)
 }

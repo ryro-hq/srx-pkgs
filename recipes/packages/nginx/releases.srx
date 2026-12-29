@@ -25,11 +25,11 @@ pub fn compatibility(
             "minimal" => match system {
                 "linux-x86_64-gnu" => support::Compatibility {
                     id = "minimal";
-                    pin = "4b084e47aee9294d4fb02bbd7f70f1fe907e03021345eb48cb0ed302de6393ee";
+                    pin = "e4de6e2fa1754ba839b6e70193ef7733199064cc58a9c058a43ab9c41467c155";
                 },
                 "linux-x86_64-musl" => support::Compatibility {
                     id = "minimal";
-                    pin = "4b084e47aee9294d4fb02bbd7f70f1fe907e03021345eb48cb0ed302de6393ee";
+                    pin = "e4de6e2fa1754ba839b6e70193ef7733199064cc58a9c058a43ab9c41467c155";
                 },
             },
         },
@@ -37,11 +37,11 @@ pub fn compatibility(
             "minimal" => match system {
                 "linux-x86_64-gnu" => support::Compatibility {
                     id = "minimal";
-                    pin = "4b084e47aee9294d4fb02bbd7f70f1fe907e03021345eb48cb0ed302de6393ee";
+                    pin = "e4de6e2fa1754ba839b6e70193ef7733199064cc58a9c058a43ab9c41467c155";
                 },
                 "linux-x86_64-musl" => support::Compatibility {
                     id = "minimal";
-                    pin = "4b084e47aee9294d4fb02bbd7f70f1fe907e03021345eb48cb0ed302de6393ee";
+                    pin = "e4de6e2fa1754ba839b6e70193ef7733199064cc58a9c058a43ab9c41467c155";
                 },
             },
         },

@@ -1,12 +1,20 @@
 // A versioned layout and ABI contract; references confer no admission.
+/// Versioned layout and ABI contract of a managed toolchain.
 pub value ToolchainContract(str) where in ["gcc16-linux-x86_64-gnu-v1"];
 // Each output retains the inventory's usr/... layout and must fit its own Artifact.
+/// Authenticated providers for managed builds, one output per input slot.
 pub struct Toolchain {
+    /// Layout and ABI contract that the five outputs follow.
     contract: ToolchainContract = "gcc16-linux-x86_64-gnu-v1";
+    /// GCC compiler output, build input slot 0.
     compiler: OutputRef<Recipe>;
+    /// Python interpreter output, build input slot 1.
     python: OutputRef<Recipe>;
+    /// Runtime libraries output, build input slot 2.
     runtime: OutputRef<Recipe>;
+    /// Target sysroot output, build input slot 3.
     sysroot: OutputRef<Recipe>;
+    /// Build tools output, build input slot 4.
     tools: OutputRef<Recipe>;
 }
 // Keep the ABI's input positions and compiler layout in one module.

@@ -19,11 +19,11 @@ pub fn compatibility(
             "default" => match system {
                 "linux-x86_64-gnu" => support::Compatibility {
                     id = "default";
-                    pin = "bb23e541e57cdd24facdf6a34c230fdf9271f8719f1fadc5890bb4e99e2e0707";
+                    pin = "0b0e170c34226cbed441833f4db3bf9a873a16c0bdd29f3b2536f8ff29a16a22";
                 },
                 "linux-x86_64-musl" => support::Compatibility {
                     id = "default";
-                    pin = "bb23e541e57cdd24facdf6a34c230fdf9271f8719f1fadc5890bb4e99e2e0707";
+                    pin = "0b0e170c34226cbed441833f4db3bf9a873a16c0bdd29f3b2536f8ff29a16a22";
                 },
             },
         },

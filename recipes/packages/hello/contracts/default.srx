@@ -1,4 +1,6 @@
+/// GNU Hello takes no configuration.
 pub struct Settings {}
+/// Renders an empty configuration.
 pub fn render(settings: Settings) -> ConfigText {
     ""
 }

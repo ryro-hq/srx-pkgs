@@ -1,9 +1,15 @@
+/// Exact GNU Hello release and target to select.
 pub struct Selection {
+    /// Exact upstream version to select.
     version: PackagePinText;
+    /// Build variant of the release.
     variant: PackagePinText = "default";
+    /// Target system or full target tag; empty selects the default.
     system: PackagePinText = "";
+    /// C library, gnu or musl; empty selects the default.
     libc: PackagePinText = "";
 }
+/// GNU Hello, the catalog's reference package.
 pub fn hello(const selection: Selection) -> _ {
     let target = lib::platform::direct({
             system = selection.system;

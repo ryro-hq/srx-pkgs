@@ -1,9 +1,15 @@
+/// Exact nginx release and target to select.
 pub struct Selection {
+    /// Exact upstream version to select.
     version: PackagePinText;
+    /// Build variant of the release.
     variant: PackagePinText = "minimal";
+    /// Target system or full target tag; empty selects the default.
     system: PackagePinText = "";
+    /// C library, gnu or musl; empty selects the default.
     libc: PackagePinText = "";
 }
+/// nginx HTTP server and reverse proxy, minimal build.
 pub fn nginx(const selection: Selection) -> _ {
     let target = lib::platform::direct({
             system = selection.system;
