@@ -1,18 +1,37 @@
+//! Configuration contract for the `minimal` nginx variant.
+//!
+//! [`render`] turns [`Settings`] into the `nginx.conf` that
+//! [`nginx_service`] runs in the foreground.
 // Explicitly shared by 1.30.5/1.30.6 minimal builds in both supported ABIs.
-#[description("TCP port number from 1 to 65535.")]
+/// TCP port of the single `server` block.
 pub value ListenPort(int) where 1 ..= 65535;
-#[description("URL of the upstream that nginx proxies to.")]
+/// Upstream for `proxy_pass`, such as `http://127.0.0.1:3000`.
 pub value ProxyUrl(str);
-#[description("Configuration of the minimal nginx reverse proxy.")]
+/// Settings for one nginx instance; every field has a default.
+///
+/// # Examples
+///
+/// ```srx
+/// let settings: Settings = { listen = 8443; };
+/// ```
+///
+/// ```srx,fail
+/// let settings: Settings = { listen = 70000; }; // error: outside 1 ..= 65535
+/// ```
 pub struct Settings {
-    #[description("TCP port the server listens on.")]
+    /// Port nginx listens on.
     listen: ListenPort = 8080;
-    #[description("Upstream URL that receives every request.")]
+    /// Where every request is proxied.
     proxyPass: ProxyUrl = "http://127.0.0.1:3000";
-    #[description("Raw directives appended inside the server block.")]
+    /// Directives appended inside `server { }`.
+    ///
+    /// # Security
+    ///
+    /// Copied verbatim into `nginx.conf` without validation.
+    /// Never build it from untrusted input.
     extraConfig: ConfigText = "";
 }
-#[description("Renders nginx.conf from the settings.")]
+/// Renders the `nginx.conf` for [`Settings`].
 pub fn render(settings: Settings) -> ConfigText {
     """daemon off;
 error_log stderr;
